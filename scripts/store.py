@@ -26,12 +26,27 @@ import sys
 import time
 from typing import BinaryIO, Callable, TextIO
 
+import shards
 
-MAX_CHECKPOINT = 1024 * 1024
+
+MAX_CHECKPOINT = 1024 * 1024            # the legacy single-file ceiling
+
+# The full-database ceiling, once the payload is sharded.  Sharding the FILE
+# without lifting this would have produced a feature that is present in the code
+# and still refuses anything over a megabyte in the running system: _metadata
+# below checks the payload length on every load, every commit and every worker
+# reply, so it -- not the file layout -- was the real limit.
+#
+# 64 MiB rather than the format's 10 GB ceiling (SHARD_CAP * MAX_SHARDS) because
+# the engine's payload is ONE in-memory string on both sides of the worker pipe.
+# The binding constraint is host memory, not the on-disk format, and saying so
+# here is better than discovering it as an allocation failure.
+MAX_PAYLOAD = 64 * 1024 * 1024
+
 MAX_REQUEST = 65536
-MAX_WORKER_OUTPUT = 2 * MAX_CHECKPOINT
+MAX_WORKER_OUTPUT = MAX_PAYLOAD + MAX_CHECKPOINT
 MAX_GENERATION = (1 << 63) - 1
-CHECKPOINT = "checkpoint.json"
+CHECKPOINT = "checkpoint.json"          # legacy single-file form, read only
 LOCK = ".lock"
 FORMAT = "enigma.checkpoint.v1"
 ROOT = Path(__file__).resolve().parent.parent
@@ -87,7 +102,7 @@ def _json_bytes(value: object) -> bytes:
 
 
 def _metadata(payload: str) -> tuple[str, str, int]:
-    if not isinstance(payload, str) or len(payload.encode("utf-8")) > MAX_CHECKPOINT:
+    if not isinstance(payload, str) or len(payload.encode("utf-8")) > MAX_PAYLOAD:
         raise StoreError("worker_protocol")
     data = strict_json(payload)
     if not isinstance(data, dict):
@@ -125,8 +140,11 @@ class PosixIO:
 
 class Store:
     def __init__(self, path: str, worker: Callable[[dict], dict], *,
-                 create: bool = False, io: PosixIO | None = None):
+                 create: bool = False, io: PosixIO | None = None,
+                 shard_cap: int = shards.SHARD_CAP):
         self.path = os.path.abspath(path)
+        self.shard_cap = shard_cap
+        self.shard_store = None
         self.worker = worker
         self.io = io or PosixIO()
         self.directory = -1
@@ -169,6 +187,9 @@ class Store:
             raise StoreError("storage_error") from error
 
     def close(self) -> None:
+        if getattr(self, "shard_store", None) is not None:
+            self.shard_store.close()
+            self.shard_store = None
         for name in ("lock", "directory"):
             descriptor = getattr(self, name, -1)
             if descriptor >= 0:
@@ -185,6 +206,29 @@ class Store:
         self.close()
 
     def load(self) -> str:
+        """Read the payload, sharded form first, legacy checkpoint second.
+
+        A store written before ENI-0011 has a checkpoint.json and no manifest;
+        it is read as it stands and converted by the next commit.  The order
+        matters: once a manifest exists it is the authority, and a stale
+        checkpoint.json left beside it must never win.
+        """
+        try:
+            payload = self._shards().load()
+            _metadata(payload)          # the same validation the legacy path runs
+            return payload
+        except shards.ShardError as error:
+            if str(error) != "absent":
+                raise StoreError("corrupt") from error
+        return self._load_legacy()
+
+    def _shards(self) -> shards.ShardStore:
+        if getattr(self, "shard_store", None) is None:
+            self.shard_store = shards.ShardStore(self.directory, self.io,
+                                                 cap=self.shard_cap)
+        return self.shard_store
+
+    def _load_legacy(self) -> str:
         descriptor = -1
         try:
             descriptor = os.open(CHECKPOINT, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK,
@@ -226,6 +270,27 @@ class Store:
                 os.close(descriptor)
 
     def commit(self, payload: str) -> None:
+        """Commit the payload as shards.
+
+        Always sharded, whatever the store was before, so the conversion from a
+        legacy checkpoint happens on first write and no store stays half-migrated.
+        The legacy checkpoint.json is removed only after the manifest has landed.
+        """
+        if self.poisoned:
+            raise StoreError("poisoned")
+        try:
+            self._shards().commit(payload)
+        except shards.ShardError as error:
+            self.poisoned = True
+            raise StoreError("storage_error") from error
+        try:
+            os.unlink(CHECKPOINT, dir_fd=self.directory)
+            self.io.sync(self.directory)
+        except OSError:
+            pass            # absent already, which is the normal case
+        self.payload = payload
+
+    def _commit_legacy(self, payload: str) -> None:
         if self.poisoned:
             raise StoreError("poisoned")
         temporary = ".checkpoint-" + secrets.token_hex(16)
