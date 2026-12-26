@@ -1,6 +1,6 @@
 # Working on Enigma
 
-Enigma is a new database-engine seed written in Matrix. Read `README.md`,
+Enigma is a new database-engine seed written in Matrix. Read `readme.md`,
 `docs/development.md`, `docs/design/README.md`,
 `docs/design/ENI-0001-evidence-and-authority.md`,
 `docs/design/ENI-0002-durable-state-and-recovery.md`,
@@ -12,6 +12,7 @@ Enigma is a new database-engine seed written in Matrix. Read `README.md`,
 `docs/design/ENI-0008-bounded-capacity.md`,
 `docs/design/ENI-0009-application-records.md`,
 `docs/design/ENI-0010-work-handoffs.md`,
+`docs/design/ENI-0011-guarded-record-writes.md`,
 `docs/design/ENI-0012-lite-records.md`, and `SECURITY.md` before
 extending the engine.
 
@@ -69,6 +70,9 @@ extending the engine.
   A version comparison requires a complete authorized inventory and never
   conveys authority for a later write.
 
+- Guarded puts check read and write authority before inspecting condition keys.
+  Verify conditions and stage the destination from the same manifest under
+  its writer lock. Run `./scripts/test-guarded.sh` for this commit path.
 
 - Lite uses the same record format with bounded owner admission and an
   embedded host session. Run `./scripts/test-lite.sh` for Lite changes.
