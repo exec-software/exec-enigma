@@ -1,6 +1,6 @@
 # Working on Enigma
 
-Enigma is a new database-engine seed written in Matrix. Read `README.md`,
+Enigma is a new database-engine seed written in Matrix. Read `readme.md`,
 `docs/development.md`, `docs/design/README.md`,
 `docs/design/ENI-0001-evidence-and-authority.md`,
 `docs/design/ENI-0002-durable-state-and-recovery.md`,
