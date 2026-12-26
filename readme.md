@@ -52,6 +52,7 @@ authority to perform the operation.
 | Query and update evidence for the lifetime of a process | [enigma.client](ext/enigma-client/README.md) |
 | Keep evidence, grants and revision history across restarts | [enigma.durable](ext/enigma-durable/README.md) |
 | Store documents by key and check the version before replacing them | [enigma.records](ext/enigma-records/README.md) |
+| Save local settings in the record format with smaller limits | [Enigma Lite](ext/enigma-lite/README.md) |
 | Record a handoff and check whether its inputs have changed | [enigma.work](ext/enigma-work/README.md) |
 
 Evidence and application records have separate formats and capacity limits.
