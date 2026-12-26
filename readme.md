@@ -12,7 +12,8 @@ earlier revision. The record store can hold the shipment manifest and reject
 an update based on a stale copy.
 
 [Application guide](docs/applications.md) · [Storage and recovery](docs/persistence.md) ·
-[Development](docs/development.md) · [Security boundaries](SECURITY.md)
+[Development](docs/development.md) · [Security boundaries](SECURITY.md) ·
+[Support Execute Software on Ko-fi](https://ko-fi.com/execsoftware)
 
 ## Run the evidence demo
 
@@ -99,4 +100,4 @@ binaries yourself. The [development guide](docs/development.md) covers
 additional suites for record storage, guarded writes and recovery.
 
 [Design decisions](docs/design/README.md) · [Validation](docs/validation.md) ·
-[Contributing](CONTRIBUTING.md) · [MIT License](LICENSE)
+[Contributing](CONTRIBUTING.md) · [Contributors](contributors.md) · [MIT License](LICENSE)
