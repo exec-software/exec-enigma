@@ -37,3 +37,6 @@ checkpoint.json
 *.swo
 .DS_Store
 Thumbs.db
+
+# Local Djinn packages and build outputs
+/.execute/djinn-void/

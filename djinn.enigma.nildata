@@ -1,0 +1,45 @@
+nildata 1
+object
+  schema is "djinn.project.v1"
+  name is "enigma"
+  version is "v0.1.0-dev"
+  build is an object
+    driver is "project"
+    versionFile is "VERSION"
+    licenseFile is "LICENSE"
+    packageFiles is an array
+      item is "nil.project.nildata"
+      item is "src"
+      item is "host"
+      item is "storage"
+      item is "scripts"
+      item is "tests"
+      item is "ext/enigma-client/README.md"
+      item is "ext/enigma-client/examples/main.matrix"
+      item is "ext/enigma-client/nil.project.nildata"
+      item is "ext/enigma-client/src/enigma/client.matrix"
+      item is "ext/enigma-durable/README.md"
+      item is "ext/enigma-durable/examples/main.matrix"
+      item is "ext/enigma-durable/nil.project.nildata"
+      item is "ext/enigma-durable/src/enigma/durable/client.matrix"
+      item is "ext/enigma-durable/src/enigma/durable/session.matrix"
+      item is "ext/enigma-lite/README.md"
+      item is "ext/enigma-lite/examples/main.matrix"
+      item is "ext/enigma-lite/nil.project.nildata"
+      item is "ext/enigma-lite/src/enigma/lite.matrix"
+      item is "ext/enigma-records/README.md"
+      item is "ext/enigma-records/examples/main.matrix"
+      item is "ext/enigma-records/nil.project.nildata"
+      item is "ext/enigma-records/src/enigma/records/client.matrix"
+      item is "ext/enigma-work/README.md"
+      item is "ext/enigma-work/src/enigma/work/client.matrix"
+      item is "ext/enigma-work/src/enigma/work/commands.matrix"
+      item is "ext/enigma-work/src/enigma/work/model.matrix"
+      item is "ext/enigma-work/src/enigma/work/views.matrix"
+    end array
+    test is an array
+      item is "scripts/nil.sh"
+      item is "check"
+    end array
+  end object
+end object
