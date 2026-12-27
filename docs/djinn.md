@@ -1,7 +1,7 @@
 # Package Enigma with Djinn
 
-The package contains the Matrix record APIs, storage adapter and checked-in
-project manifest.
+The package contains the Matrix record APIs, storage adapter, project
+manifests, documentation and validation fixtures.
 
 Use Git, Python 3.9 or later and an x86-64 Linux host. From the project root,
 fetch the [pinned Execute kit](https://github.com/exec-software/exec/tree/9b098a2906b07c1103a6d83a22af14e8c53c7604)
@@ -29,6 +29,9 @@ Its top directory is `enigma-v0.1.0-dev/`. The command does not publish a releas
 Run these actions separately after provisioning the project dependencies.
 
 - `sh scripts/djinn.sh test` runs `scripts/nil.sh check`.
+
+With a compatible NIL SDK, you can also run `./scripts/test-records.sh` from
+the extracted archive. Run the Djinn packaging steps from a Git checkout.
 
 ## Before distribution
 

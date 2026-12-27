@@ -12,6 +12,8 @@ that do not belong in a distributable archive.
 
 Use the Execute project driver and an explicit selection in
 `djinn.enigma.nildata`. Keep the existing project structure and native tooling.
+Include the fixtures that the bundled validation scripts load and the guides
+that document those scripts and the storage contracts.
 Verify the external kit revision before invoking it.
 Use the shorter GitHub repository addresses for NIL. Retain the existing SDK
 revisions and local checkout paths.
@@ -31,5 +33,5 @@ Follow the [Djinn guide](../djinn.md) in a fresh checkout. Run the package
 command twice and compare the archive hashes. Check the member list and
 confirm that changing a selected file without staging it fails packaging.
 
-Run durability tests against disposable fixtures before adopting a storage
-change.
+Extract the archive and run `./scripts/test-records.sh` with a compatible NIL
+SDK to verify that it contains the required validation fixtures.
