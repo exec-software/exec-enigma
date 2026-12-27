@@ -8,7 +8,7 @@ usage() {
 Usage: ./scripts/nil.sh check|build|run|test|describe [nilbuild options]
 
 Set NIL_SDK to the NIL SDK directory containing nilbuild and nilcompiler.
-Otherwise use .sdk, the sibling exec-nil-framework/sdk, or nilbuild on PATH.
+Otherwise use .sdk, a sibling exec-nilf/sdk or exec-nil-framework/sdk, or nilbuild on PATH.
 All commands enable NIL_STRICT_BOUNDS=1.
 EOF
 }

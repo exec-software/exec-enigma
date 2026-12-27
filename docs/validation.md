@@ -104,7 +104,7 @@ Enigma's development SDK.
 The source revision is
 [`942c47a`](https://github.com/exec-software/exec-enigma/commit/942c47acace097d4c4b285c2b0ed8afe2210b1ef).
 The complete Linux x86_64 development SDK is built from clean NIL source
-[`dbb4379`](https://github.com/exec-software/exec-nil-framework/commit/dbb4379946f6800a79e485dcd890e8f5b0902b31),
+[`dbb4379`](https://github.com/exec-software/exec-nilf/commit/dbb4379946f6800a79e485dcd890e8f5b0902b31),
 generation `936298a9c20142f2634744a0154ee32d7e5807cc1f3f743d08059fab61f0b7bf`.
 
 ```sh
@@ -149,7 +149,7 @@ files after replacement or interrupted writes. See
 Engine source is
 [`9408f12`](https://github.com/exec-software/exec-enigma/commit/9408f128e7793ee8c9aa44fcf3899a1a0059fede).
 Validation used the same complete Linux x86_64 development SDK from clean NIL
-source [`dbb4379`](https://github.com/exec-software/exec-nil-framework/commit/dbb4379946f6800a79e485dcd890e8f5b0902b31),
+source [`dbb4379`](https://github.com/exec-software/exec-nilf/commit/dbb4379946f6800a79e485dcd890e8f5b0902b31),
 immutable generation `936298a9c20142f2634744a0154ee32d7e5807cc1f3f743d08059fab61f0b7bf`.
 The SDK and framework source were unchanged by this capacity work.
 
@@ -206,9 +206,9 @@ protection, or hardware power-cut behavior. The application record profile in
 Application source is
 [`d2fe038`](https://github.com/exec-software/exec-enigma/commit/d2fe0389c5ab4b1f1eba7144ffe982d9338a4b0c).
 The matching complete development SDK is built from clean NIL source
-[`dbb4379`](https://github.com/exec-software/exec-nil-framework/commit/dbb4379946f6800a79e485dcd890e8f5b0902b31),
+[`dbb4379`](https://github.com/exec-software/exec-nilf/commit/dbb4379946f6800a79e485dcd890e8f5b0902b31),
 including `file_lock_is_held` in
-[NIL PR #42](https://github.com/exec-software/exec-nil-framework/pull/42).
+[NIL PR #42](https://github.com/exec-software/exec-nilf/pull/42).
 Its manifest reports `worktree_dirty: false`, and the workspace's ignored `.sdk`
 link selects that immutable generation.
 
@@ -259,9 +259,9 @@ release-SDK, production-data, or hardware power-cut qualification. See
 Engine source is
 [`0d2d150`](https://github.com/exec-software/exec-enigma/commit/0d2d15097feda7370aaef6bd18526b1086d8a6f4).
 The complete development SDK was packaged from clean NIL source
-[`ebc4eb5`](https://github.com/exec-software/exec-nil-framework/commit/ebc4eb518156248cee9dbc6585d16ba09eb464f3),
+[`ebc4eb5`](https://github.com/exec-software/exec-nilf/commit/ebc4eb518156248cee9dbc6585d16ba09eb464f3),
 including the optional-text field fix in
-[NIL PR #42](https://github.com/exec-software/exec-nil-framework/pull/42).
+[NIL PR #42](https://github.com/exec-software/exec-nilf/pull/42).
 The SDK manifest reports `worktree_dirty: false`. The workspace selects that
 immutable SDK generation through the ignored project-local `.sdk` link.
 
@@ -307,8 +307,8 @@ The [development guide](development.md) pins the required source revision.
 Validated on Linux x86_64 on 2026-11-20. Engine source is
 [`3cea3cb`](https://github.com/exec-software/exec-enigma/commit/3cea3cb48c4ee124bfadb8843e6168c25dc3d77d).
 The matching NIL development SDK was packaged from clean source
-[`451a4ff`](https://github.com/exec-software/exec-nil-framework/commit/451a4ff2328f2ff7552588e7fc74e23bcf81ce42),
-proposed in [NIL PR #42](https://github.com/exec-software/exec-nil-framework/pull/42).
+[`451a4ff`](https://github.com/exec-software/exec-nilf/commit/451a4ff2328f2ff7552588e7fc74e23bcf81ce42),
+proposed in [NIL PR #42](https://github.com/exec-software/exec-nilf/pull/42).
 Compiler, native runtime, and standard-library sources came from that same
 SDK generation; its manifest reports `worktree_dirty: false`.
 

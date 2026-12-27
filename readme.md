@@ -1,7 +1,7 @@
 # Enigma
 
 Enigma is an embedded database engine written in
-[Matrix](https://github.com/exec-software/exec-nil-framework).
+[Matrix](https://github.com/exec-software/exec-nilf).
 It gives applications two ways to store information. An **evidence ledger**
 preserves competing reports and their sources over time. A **record store**
 keeps versioned UTF-8 documents and supports conditional updates.
@@ -101,3 +101,7 @@ additional suites for record storage, guarded writes and recovery.
 
 [Design decisions](docs/design/README.md) · [Validation](docs/validation.md) ·
 [Contributing](CONTRIBUTING.md) · [Contributors](contributors.md) · [MIT License](LICENSE)
+
+## Source package
+
+[Package Enigma with Djinn](docs/djinn.md).

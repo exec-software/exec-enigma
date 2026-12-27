@@ -13,6 +13,8 @@ enigma_setup_sdk() {
         enigma_sdk_directory="$(cd -- "$NIL_SDK" && pwd)"
     elif [[ -x "$enigma_project_root/.sdk/nilbuild" ]]; then
         enigma_sdk_directory="$(cd -- "$enigma_project_root/.sdk" && pwd)"
+    elif [[ -x "$enigma_project_root/../exec-nilf/sdk/nilbuild" ]]; then
+        enigma_sdk_directory="$(cd -- "$enigma_project_root/../exec-nilf/sdk" && pwd)"
     elif [[ -x "$enigma_project_root/../exec-nil-framework/sdk/nilbuild" ]]; then
         enigma_sdk_directory="$(cd -- "$enigma_project_root/../exec-nil-framework/sdk" && pwd)"
     elif command -v nilbuild >/dev/null 2>&1; then
