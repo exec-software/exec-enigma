@@ -6,7 +6,6 @@ request, and recovery still passes through the real host and engine.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,7 +13,8 @@ import subprocess
 import tempfile
 import unittest
 
-from test_durable_client import RunningApp, checkpoint
+from host_checkpoint import canonical_path, checkpoint, write_state
+from test_durable_client import RunningApp
 from test_storage_recovery import HOST_COMMAND, HostSession, caller
 
 
@@ -52,10 +52,7 @@ def seed(path: Path, rows: list[dict], *, revision: int | None = None) -> dict:
     state["events"] = rows
     state["revision"] = len(rows) if revision is None else revision
     state["retained_from"] = 0
-    payload = compact_json(state)
-    envelope = {"format": "enigma.checkpoint.v1", "payload": payload,
-                "sha256": hashlib.sha256(payload.encode("utf-8")).hexdigest()}
-    (path / "checkpoint.json").write_text(compact_json(envelope), encoding="utf-8")
+    write_state(path, state)
     return state
 
 
@@ -195,7 +192,7 @@ class CapacityTests(unittest.TestCase):
                     path = Path(temporary) / "db"
                     self.initialize(path, target)
                     seed(path, rows, revision=revision)
-                    canonical = path / "checkpoint.json"
+                    canonical = canonical_path(path)
                     broken = canonical.read_bytes()
                     result = subprocess.run([*HOST_COMMAND, "serve", str(path), "--target", target],
                                             input=b"", stdout=subprocess.PIPE, stderr=subprocess.PIPE,

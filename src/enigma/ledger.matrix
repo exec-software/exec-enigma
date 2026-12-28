@@ -77,6 +77,28 @@ failed_inspect receives code as text returns inspect_receipt begin paragraph
     give build inspect_receipt with code being code, revision being 0, evidence being blank
 end paragraph
 
+!!! Search an already ordered prefix. Its exclusive end lets recovery look
+!!! up an event without trusting any identifiers it has yet to validate.
+public event_position receives identifiers as array of number, event_id as number, end_offset as number returns number begin paragraph
+    when end_offset is at most 0 or end_offset is greater than (the length of identifiers) then
+        give minus 1
+    end when
+    variable left as number is 0
+    variable right as number is end_offset
+    repeat while left is less than right
+        value middle is left plus ((right minus left) over 2)
+        value identifier is identifiers at middle
+        when identifier equals event_id then
+            give middle
+        otherwise when identifier is less than event_id then
+            set left to middle plus 1
+        otherwise
+            set right to middle
+        end when
+    end repeat
+    give minus 1
+end paragraph
+
 !!! Trusted host state: Matrix fields are publicly accessible. Only API mediation
 !!! is tested here; hostile same-process memory access requires native isolation.
 public evidence_store begin class
@@ -102,12 +124,8 @@ public evidence_store begin class
     !!! The row holding an event, or minus 1. Compaction leaves gaps, so a
     !!! revision is no longer an offset into these arrays.
     position_of receives event_id as number returns number begin paragraph
-        repeat for index from 0 to (the length of my event_ids)
-            when (my event_ids at index) equals event_id then
-                give index
-            end when
-        end repeat
-        give minus 1
+        value identifiers is my event_ids
+        give event_position with identifiers being identifiers, event_id being event_id, end_offset being (the length of identifiers)
     end paragraph
 
     !!! What the ceiling and the scan budget both count: events still held,
@@ -178,7 +196,8 @@ public evidence_store begin class
             give failed_write with code being "conflict"
         end when
         !!! The scan walks retained events, so that is what the budget bounds.
-        when (my retained_count with nothing) is greater than access.work_limit then
+        value held is my retained_count with nothing
+        when held is greater than access.work_limit then
             give failed_write with code being "limit"
         end when
         when evidence_id is greater than my revision_value then
@@ -190,17 +209,19 @@ public evidence_store begin class
         when position is less than 0 then
             give failed_write with code being "denied"
         end when
-        when (my event_kinds at position) does not equal 1 or (my entities at position) does not equal access.entity then
+        value kinds is my event_kinds
+        when (kinds at position) does not equal 1 or (my entities at position) does not equal access.entity then
             give failed_write with code being "denied"
         end when
+        value targets is my targets
         variable index as number is position plus 1
-        repeat while index is less than (my retained_count with nothing)
-            when (my event_kinds at index) equals 2 and (my targets at index) equals evidence_id then
+        repeat while index is less than held
+            when (kinds at index) equals 2 and (targets at index) equals evidence_id then
                 give failed_write with code being "denied"
             end when
             set index to index plus 1
         end repeat
-        when (my retained_count with nothing) is at least 1024 then
+        when held is at least 1024 then
             give failed_write with code being "capacity"
         end when
         value blank is empty_proposition with nothing
@@ -233,33 +254,37 @@ public evidence_store begin class
             give failed_resolution with code being "invalid"
         end when
 
+        value identifiers is my event_ids
+        value kinds is my event_kinds
+        value targets is my targets
         variable withdrawn as array of number is []
         variable ids as array of number is []
         !!! Retained events stay in ascending revision order, so walking the
         !!! array backwards still visits newer events first, which is what
         !!! lets a withdrawal be seen before the assertion it retires.
-        variable index as number is (my retained_count with nothing) minus 1
+        variable index as number is (the length of identifiers) minus 1
         variable inspected as number is 0
         variable supporting as number is 0
         variable opposing as number is 0
         repeat while index is at least 0 and inspected is less than max_work
             !!! Later than the requested view, so outside it. Skipping spends
             !!! no budget: the caller asked for a smaller history, not more work.
-            when (my event_ids at index) is greater than snapshot then
+            value evidence_id is identifiers at index
+            when evidence_id is greater than snapshot then
                 set index to index minus 1
             otherwise
             set inspected to inspected plus 1
-            when (my event_kinds at index) equals 2 then
-                append (my targets at index) to withdrawn
+            when (kinds at index) equals 2 then
+                append (targets at index) to withdrawn
             end when
-            when (my event_kinds at index) equals 1 then
+            when (kinds at index) equals 1 then
                 when (my subjects at index) equals claim.subject and (my relations at index) equals claim.relation and
                     (my objects at index) equals claim.object_value then
-                    value evidence_id is my event_ids at index
                     variable active as boolean is yes
                     repeat for each target in withdrawn
                         when target equals evidence_id then
                             set active to no
+                            stop repeating
                         end when
                     end repeat
                     when active then
@@ -321,19 +346,26 @@ public evidence_store begin class
         when access.code does not equal "ok" or scope does not equal my scope_name then
             give failed_write with code being "denied"
         end when
-        when (my retained_count with nothing) is greater than access.work_limit then
+        value identifiers is my event_ids
+        value held is the length of identifiers
+        when held is greater than access.work_limit then
             give failed_write with code being "limit"
         end when
-        variable doomed as array of number is []
+        value kinds is my event_kinds
+        value targets is my targets
+        variable doomed as array of boolean is []
+        repeat for index from 0 to held
+            append no to doomed
+        end repeat
         variable horizon as number is my retained_from
-        repeat for index from 0 to (the length of my event_ids)
-            when (my event_kinds at index) equals 2 then
-                value target is my targets at index
-                when (my position_of with event_id being target) is at least 0 then
-                    append target to doomed
-                    append (my event_ids at index) to doomed
-                    when (my event_ids at index) is greater than horizon then
-                        set horizon to my event_ids at index
+        repeat for index from 0 to held
+            when (kinds at index) equals 2 then
+                value target is event_position with identifiers being identifiers, event_id being (targets at index), end_offset being held
+                when target is at least 0 then
+                    set doomed at target to yes
+                    set doomed at index to yes
+                    when (identifiers at index) is greater than horizon then
+                        set horizon to identifiers at index
                     end when
                 end when
             end when
@@ -348,17 +380,10 @@ public evidence_store begin class
         variable kept_entities as array of text is []
         variable kept_sessions as array of number is []
         variable kept_targets as array of number is []
-        repeat for index from 0 to (the length of my event_ids)
-            value event_id is my event_ids at index
-            variable reclaim as boolean is no
-            repeat for each condemned in doomed
-                when condemned equals event_id then
-                    set reclaim to yes
-                end when
-            end repeat
-            when not reclaim then
-                append event_id to kept_ids
-                append (my event_kinds at index) to kept_kinds
+        repeat for index from 0 to held
+            when not (doomed at index) then
+                append (identifiers at index) to kept_ids
+                append (kinds at index) to kept_kinds
                 append (my subjects at index) to kept_subjects
                 append (my relations at index) to kept_relations
                 append (my objects at index) to kept_objects
@@ -366,10 +391,10 @@ public evidence_store begin class
                 append (my sources at index) to kept_sources
                 append (my entities at index) to kept_entities
                 append (my sessions at index) to kept_sessions
-                append (my targets at index) to kept_targets
+                append (targets at index) to kept_targets
             end when
         end repeat
-        value reclaimed is (the length of my event_ids) minus (the length of kept_ids)
+        value reclaimed is held minus (the length of kept_ids)
         set my event_ids to kept_ids
         set my event_kinds to kept_kinds
         set my subjects to kept_subjects

@@ -27,15 +27,12 @@ and [ENI-0002](docs/design/ENI-0002-durable-state-and-recovery.md) for persisten
 
 ## Durable acknowledgements and recovery
 
-The default durable receipts come through `scripts/store.py`; the optional
-Matrix host follows the same commit contract under
-[ENI-0003](docs/design/ENI-0003-matrix-durable-host.md). A staging reply alone
-is not a durable acknowledgement. The POSIX host
-holds an exclusive nonblocking advisory writer lock, writes a private candidate,
-syncs the file, atomically replaces the canonical checkpoint, and syncs the
-database directory before returning the receipt. Initial creation also syncs
-the parent directory. An I/O or worker-protocol failure stops the session without
-a success receipt; no later request uses its uncertain in-memory state.
+The Python and Matrix hosts hold an exclusive nonblocking writer lock.
+They sync the private candidate files, atomically replace the canonical
+checkpoint or manifest, and sync the database directory before returning a
+durable receipt. Initial creation also syncs the parent directory. An I/O
+or worker-protocol failure stops the session without a success receipt.
+[Sharded host recovery](docs/design/ENI-0014-sharded-host-recovery.md)
 
 The importable durable session uses that same commit implementation as the
 Matrix CLI. Every dispatch proves current runtime lock ownership; a cached
@@ -45,7 +42,7 @@ The typed application reply separates confirmed domain outcomes from failures
 whose effect may be unknown. There is no automatic retry or re-admission.
 See [ENI-0007](docs/design/ENI-0007-application-sessions.md).
 
-The single checkpoint retains evidence, permission definitions, delegation
+The committed payload retains evidence, permission definitions, delegation
 ancestry, revocation flags, nonreused ID counters, and the logical clock floor.
 Reads and denied operations are also committed when their staged state changes,
 so authorization cannot advance the floor only in memory. Matrix validates the
@@ -67,11 +64,11 @@ not protected against an operator restoring a checkpoint written before one was
 issued, which is a consequence of the rollback limit below. Persistent
 permission definitions do not authenticate a session after restart.
 
-Missing, malformed, truncated, checksum-invalid, or semantically invalid primary
-state fails closed. Opening never auto-initializes a database, and recovery never
-uses a backup or orphaned staging file to bypass corrupt canonical state. An
-older valid checkpoint may predate an acknowledged revocation. See [the
-persistence guide](docs/persistence.md) for the request and failure contract.
+Recovery validates a present sharded manifest and all referenced files before
+admitting any session. An absent or damaged referenced file blocks opening
+even when an older single-file checkpoint is present. A legacy checkpoint
+is eligible only when the sharded manifest is absent. A backup or orphaned
+staging file has no authority. [Persistence guide](docs/persistence.md)
 
 Guarantees assume a trusted owner and storage ancestry plus a local POSIX
 filesystem honoring `fsync`, atomic rename, and advisory locks. Directory and

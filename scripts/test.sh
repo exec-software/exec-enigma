@@ -23,9 +23,11 @@ esac
 "$enigma_sdk_directory/nilbuild" check \
     --project "$enigma_project_root/storage/nil.project.nildata" --sdk "$enigma_sdk_directory"
 "$script_directory/nil.sh" test --target "$target"
+# The full-history fixture runs 1,024 writes, two codec round trips, and
+# compaction in one test. This watchdog is separate from host request deadlines.
 "$enigma_sdk_directory/nilbuild" test \
     --project "$enigma_project_root/storage/nil.project.nildata" --sdk "$enigma_sdk_directory" \
-    --target "$target" --filter enigma.storage
+    --target "$target" --filter enigma.storage --timeout 90
 "$script_directory/nil.sh" build --target "$target"
 "$enigma_sdk_directory/nilbuild" build \
     --project "$enigma_project_root/ext/enigma-client/nil.project.nildata" --sdk "$enigma_sdk_directory" --target "$target"

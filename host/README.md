@@ -12,20 +12,16 @@ enigma-durable-host serve <directory>
 `--target` is accepted and ignored. It selected a worker route for the Python
 host; staging is in process now.
 
-This is a separate project because its filesystem and stream dependencies
-include NIL-0028 through NIL-0030. Those surfaces still need release-SDK
-qualification. The engine's native discovery API also needs the optional-text
-field compiler fix pinned in the [development guide](../docs/development.md).
-Build and exercise this host with a matching development SDK:
+Build and exercise this host with a compatible SDK and the pinned Djinn kit:
 
 ```sh
-NIL_SDK=/absolute/path/to/matching/development-sdk ./scripts/test-matrix-host.sh
+sh scripts/djinn.sh build
+sh scripts/djinn.sh test
 ```
 
-That script runs this host's own Matrix checks, the black-box session contract
-against it on both routes, the storage-fault contract, the same two contracts
-against `scripts/store.py`, and a check that either host can serve a database
-the other created.
+The test recipe runs the Matrix checks, recovery and storage-fault contracts
+on both routes, and cross-host reopen tests. Use `./scripts/test-matrix-host.sh`
+for a focused host run.
 
 Candidate validation and payload identity are tested in Matrix, in the
 `enigma.host.candidate` suite beside the code they exercise, because that logic
@@ -57,28 +53,13 @@ dispatch re-derives its identity from the committed payload, and
 reply. Those checks are the only remaining verification that a staged candidate
 is a legitimate successor to committed state, and they run before publication.
 
-## Status
+## Checkpoint layouts
 
-`scripts/store.py` remains the qualified persistence path. This host satisfies
-the same session contract — recovery, incarnation rotation, fail-closed
-corruption handling, single-writer refusal, clock-floor persistence, and
-survival of `SIGKILL` mid-session — and the same storage-fault contract, where
-a commit that cannot be published is never acknowledged, an unsafe or
-multiply-linked checkpoint is refused, a rewritten payload fails its digest,
-and an oversized request ends the session rather than being truncated into a
-different one. Both contracts run against both hosts, because a scenario only
-one host satisfies describes that host rather than the contract.
-
-`store.py` remains the default while the filesystem/runtime additions await
-release-SDK qualification and the host cutover remains separate. Native
-discovery now also requires a newer compiler, so the current SDK dependency is
-explicit rather than inferred from the unchanged version string.
-
-Four scenarios still need a seam inside a host and are not claimed here: a
-partial write followed by success, a crash at a chosen commit phase, a worker
-reply that violates its protocol, and this host's response to NIL-0028's
-uncertain publication. A seam was deliberately not added — a production host
-with a fault switch is no longer the thing under test.
+The Matrix host creates a single-file checkpoint. It can also open and commit
+Python-created sharded stores. A present sharded manifest governs recovery
+and each shard it names must validate. Both hosts hold the same writer lock
+and retire loaded grants before emitting `ready`.
+[ENI-0014](../docs/design/ENI-0014-sharded-host-recovery.md)
 
 ## One difference worth knowing
 

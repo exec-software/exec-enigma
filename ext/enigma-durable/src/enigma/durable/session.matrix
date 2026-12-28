@@ -3,7 +3,7 @@ book enigma.durable.session
 read everything from nil.std.nildata
 read everything from nil.std.core
 read sync_directory, acquire_file_lock, release_file_lock, file_lock_is_held,
-    create_private_directory, is_private_directory from nil.std.io
+    create_private_directory, is_private_directory, is_private_regular_file, exists, delete from nil.std.io
 read from_byte from nil.std.text
 read get_current_directory from nil.std.system
 read hex_id_ok, bytes_of, text_of, pin_directory, parent_directory, trim_trailing_slashes,
@@ -11,6 +11,7 @@ read hex_id_ok, bytes_of, text_of, pin_directory, parent_directory, trim_trailin
 read random_hex from nil.std.security
 read stage_request_typed from enigma.storage
 read exact_object, field_text, field_number, field_value from enigma.persistence
+read sharded_manifest_path, load_sharded, publish_sharded from enigma.sharded_checkpoint
 
 !!! Shared Matrix persistence owner. CLI and application clients use this one
 !!! implementation of validation, recovery, locking, and publication ordering.
@@ -269,7 +270,7 @@ end paragraph
 !!! synchronization, atomic replacement of the canonical name, and
 !!! synchronization of the same publication directory. Nothing may acknowledge
 !!! before this returns, and an uncertain publication is never a success.
-commit receives directory as text, payload as text returns text begin paragraph
+commit_checkpoint receives directory as text, payload as text returns text begin paragraph
     value prepared is prepare_payload with payload being payload
     when prepared.code does not equal "ok" then
         give "storage_error"
@@ -278,23 +279,54 @@ commit receives directory as text, payload as text returns text begin paragraph
         prepared being prepared, replace being yes
 end paragraph
 
+checkpoint_publication begin record
+    field code as text
+    field shards as array of text
+end record
+
+commit receives directory as text, payload as text, previous as array of text returns checkpoint_publication begin paragraph
+    when (the length of previous) equals 0 then
+        give build checkpoint_publication with code being (commit_checkpoint with directory being directory, payload being payload),
+            shards being []
+    end when
+    value digest is publish_sharded with directory being directory, payload being payload, previous being previous
+    when digest equals "" then give build checkpoint_publication with code being "storage_error", shards being [] end when
+    !!! A previous migration can leave both entries after a crash. Reclaim the
+    !!! superseded private checkpoint only after the new manifest is durable.
+    value old_path is directory plus "/" plus (checkpoint_name with nothing)
+    value old_private is is_private_regular_file with path being old_path
+    when not (old_private.is_error with nothing) and (old_private.unwrap with nothing) then
+        value removed is delete with path being old_path
+        when not (removed.is_error with nothing) and (removed.unwrap with nothing) then
+            evaluate sync_directory with path being directory
+        end when
+    end when
+    give build checkpoint_publication with code being "ok", shards being [digest]
+end paragraph
+
 public load_view begin record
     field ok as boolean
     field payload as text
+    field shards as array of text
 end record
 
-!!! Recovery reads only the canonical checkpoint. read_regular_bytes opens it
-!!! once without following its final component, rejects special files, and
-!!! rejects input observed changing under it, which is the preflight the
-!!! Python host assembled from fstat comparisons. A missing, malformed,
-!!! truncated, mis-digested, or semantically invalid checkpoint fails closed;
-!!! there is no fallback to an earlier snapshot.
+!!! The sharded manifest takes precedence over a legacy checkpoint. lstat-based
+!!! inspection distinguishes an unsafe entry (including a dangling link) from
+!!! an absent entry. An observed manifest must validate with all its shards.
 load_checkpoint receives directory as text returns load_view begin paragraph
-    value loaded is load_payload with path being (directory plus "/" plus (checkpoint_name with nothing))
-    when not loaded.ok or not (payload_metadata with payload being loaded.payload).ok then
-        give build load_view with ok being no, payload being ""
+    value failed is build load_view with ok being no, payload being "", shards being []
+    value path is sharded_manifest_path with directory being directory
+    value manifest is is_private_regular_file with path being path
+    when not (manifest.is_error with nothing) then
+        when not (manifest.unwrap with nothing) then give failed end when
+        value sharded is load_sharded with directory being directory, maximum_bytes being (checkpoint_limit with nothing)
+        when not sharded.ok then give failed end when
+        give build load_view with ok being yes, payload being sharded.payload, shards being sharded.digests
     end when
-    give build load_view with ok being yes, payload being loaded.payload
+    when exists with path being path then give failed end when
+    value loaded is load_payload with path being (directory plus "/" plus (checkpoint_name with nothing))
+    when not loaded.ok then give failed end when
+    give build load_view with ok being yes, payload being loaded.payload, shards being []
 end paragraph
 
 empty_object returns `Value` begin paragraph
@@ -320,6 +352,7 @@ public durable_session begin class
     field incarnation as text
     field scope_name as text
     field payload as text
+    field shards as array of text
     field lock_token as number
     field active as boolean
     field poisoned as boolean
@@ -392,12 +425,14 @@ public durable_session begin class
             give dispatch_failed with code being "worker_protocol", outcome_unknown being no
         end when
         when applied.payload does not equal my payload then
-            when (commit with directory being my directory, payload being applied.payload) does not equal "ok" then
+            value published is commit with directory being my directory, payload being applied.payload, previous being my shards
+            when published.code does not equal "ok" then
                 evaluate my poison with uncertain being yes
                 give dispatch_failed with code being "storage_error", outcome_unknown being yes
             end when
             !!! Adoption follows both file and directory synchronization.
             set my payload to applied.payload
+            set my shards to published.shards
         end when
         give build dispatch_result with code being "ok", outcome_unknown being no,
             receipt being (receipt.unwrap with nothing)
@@ -449,7 +484,7 @@ end record
 
 blank_session returns durable_session begin paragraph
     give build durable_session with directory being "", database_id being "", incarnation being "",
-        scope_name being "", payload being "", lock_token being 0, active being no,
+        scope_name being "", payload being "", shards being [], lock_token being 0, active being no,
         poisoned being no, outcome_unknown being no
 end paragraph
 
@@ -512,7 +547,7 @@ public create_database receives directory as text, scope as text returns session
     when receipt.is_error with nothing then
         give failed_open with session being owner, code being "worker_protocol", outcome_unknown being no
     end when
-    when (commit with directory being selected_directory, payload being staged.payload) does not equal "ok" then
+    when (commit_checkpoint with directory being selected_directory, payload being staged.payload) does not equal "ok" then
         give failed_open with session being owner, code being "storage_error", outcome_unknown being yes
     end when
     !!! Initial publication includes the new directory's own name.
@@ -576,13 +611,15 @@ public open_database receives directory as text returns session_open_result begi
     when receipt.is_error with nothing then
         give failed_open with session being owner, code being "worker_protocol", outcome_unknown being no
     end when
-    when (commit with directory being selected_directory, payload being recovered.payload) does not equal "ok" then
+    value published is commit with directory being selected_directory, payload being recovered.payload, previous being loaded.shards
+    when published.code does not equal "ok" then
         give failed_open with session being owner, code being "storage_error", outcome_unknown being yes
     end when
     set owner.database_id to current.database_id
     set owner.incarnation to incarnation
     set owner.scope_name to scope
     set owner.payload to recovered.payload
+    set owner.shards to published.shards
     set owner.active to yes
     give build session_open_result with code being "ready", outcome_unknown being no,
         session being owner, receipt being (receipt.unwrap with nothing)

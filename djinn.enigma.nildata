@@ -44,9 +44,11 @@ object
       item is "ext/enigma-work/src/enigma/work/model.matrix"
       item is "ext/enigma-work/src/enigma/work/views.matrix"
     end array
+    command is an array
+      item is "scripts/build.sh"
+    end array
     test is an array
-      item is "scripts/nil.sh"
-      item is "check"
+      item is "scripts/test-djinn.sh"
     end array
   end object
 end object

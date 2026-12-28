@@ -20,8 +20,9 @@ extending the engine.
 - Use `nil.project.nildata`; do not add a legacy JSON manifest by default.
 - Consult the public NIL Matrix guide for supported syntax. Do not invent
   Matrix APIs or treat proposed Enigma syntax as executable Matrix.
-- Run `./scripts/test.sh`; it enables `NIL_STRICT_BOUNDS=1` on VM and native
-  routes. `./scripts/test.sh --target vm` is available when native is unavailable.
+- Use `sh scripts/djinn.sh build` and `sh scripts/djinn.sh test` for the
+  standard VM and native workflow. `./scripts/test.sh --target vm` is
+  available for the core suite when native is unavailable.
 - Keep Matrix tests beside their implementation and reachable through imports.
 - The companion library belongs under `ext/enigma-client/`, outside `nil.std`.
 - Preserve Anomalous's separation of identity, admitted session, and scoped

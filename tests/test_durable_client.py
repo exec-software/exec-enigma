@@ -89,10 +89,10 @@ class RunningApp:
 @unittest.skipUnless(ENABLED, "run scripts/test-durable-client.sh to build the application fixtures")
 class DurableClientTests(unittest.TestCase):
     def run_program(self, route: str, mode: str, directory: Path | str, *,
-                    example: bool = False, cwd: Path | None = None) -> str:
+                    example: bool = False, cwd: Path | None = None, timeout: int = 30) -> str:
         result = subprocess.run([*command(route, example=example), mode, str(directory)],
                                 cwd=cwd, input=b"", stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, timeout=30, check=False)
+                                stderr=subprocess.PIPE, timeout=timeout, check=False)
         self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8", "replace"))
         self.assertEqual(result.stderr, b"")
         return result.stdout.decode("utf-8")
@@ -254,7 +254,9 @@ class DurableClientTests(unittest.TestCase):
                 envelope["payload"] = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
                 envelope["sha256"] = hashlib.sha256(envelope["payload"].encode("utf-8")).hexdigest()
                 canonical.write_text(json.dumps(envelope, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-                self.assertEqual(self.run_program(route, "full-read", path), "full-read-ok\n")
+                # This probe reopens, provisions a fresh grant, and resolves
+                # the full-width result in one subprocess.
+                self.assertEqual(self.run_program(route, "full-read", path, timeout=90), "full-read-ok\n")
                 _raw, after = checkpoint(path)
                 self.assertEqual(after["events"], state["events"])
                 self.assertEqual(after["clock_floor"], 11)

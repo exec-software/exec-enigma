@@ -3,7 +3,8 @@ book enigma.durable_io
 read write_bytes_durable, read_regular_bytes, is_private_regular_file, sha256_hex from nil.std.io
 read byte_at, from_byte, char_at, contains, substring from nil.std.text
 read get_current_directory from nil.std.system
-read envelope_text, build_envelope, read_envelope, confirm_envelope, envelope_limit from enigma.persistence
+read envelope_text, build_versioned_envelope, read_versioned_envelope, confirm_envelope,
+    envelope_limit, envelope_format from enigma.persistence
 
 !!! Exactly 32 lowercase hexadecimal characters, matching the identifiers the
 !!! Python host produced with secrets.token_hex(16).
@@ -128,11 +129,15 @@ public parent_directory receives path as text returns text begin paragraph
 end paragraph
 
 public prepare_payload receives payload as text returns envelope_text begin paragraph
+    give prepare_versioned_payload with payload being payload, format_name being (envelope_format with nothing)
+end paragraph
+
+public prepare_versioned_payload receives payload as text, format_name as text returns envelope_text begin paragraph
     value digest is sha256_hex with data being (bytes_of with content being payload)
     when digest.is_error with nothing then
         give build envelope_text with code being "storage_error", content being ""
     end when
-    give build_envelope with payload being payload, digest being (digest.unwrap with nothing)
+    give build_versioned_envelope with payload being payload, digest being (digest.unwrap with nothing), format_name being format_name
 end paragraph
 
 public publish_payload receives path as text, prepared as envelope_text, replace as boolean returns text begin paragraph
@@ -163,6 +168,10 @@ end record
 !!! Final component checks and no-follow reads assume trusted directory ancestry.
 !!! The profile-specific decoder still needs to validate the complete payload.
 public load_payload receives path as text returns checked_payload begin paragraph
+    give load_versioned_payload with path being path, format_name being (envelope_format with nothing)
+end paragraph
+
+public load_versioned_payload receives path as text, format_name as text returns checked_payload begin paragraph
     value failed is build checked_payload with ok being no, payload being ""
     value private is is_private_regular_file with path being path
     when private.is_error with nothing or not (private.unwrap with nothing) then
@@ -182,7 +191,7 @@ public load_payload receives path as text returns checked_payload begin paragrap
     when (the length of content) does not equal (the length of octets) then
         give failed
     end when
-    value decoded is read_envelope with content being content
+    value decoded is read_versioned_envelope with content being content, format_name being format_name
     when decoded.code does not equal "ok" then
         give failed
     end when

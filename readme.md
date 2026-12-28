@@ -24,8 +24,9 @@ or put the SDK at `../exec-nilf/sdk`.
 
 ```sh
 export NIL_SDK=/path/to/exec-nilf/sdk
-./scripts/nil.sh check
-./scripts/nil.sh run -- --demo
+sh scripts/djinn.sh setup
+sh scripts/djinn.sh build
+NIL_STRICT_BOUNDS=1 ./build/enigma --demo
 ```
 
 The demo uses synthetic data in memory. It adds an opposing report, withdraws
@@ -70,7 +71,7 @@ directory synchronization. Building both targets also requires an LLVM-enabled
 SDK and a C++ linker.
 
 ```sh
-./scripts/build-storage.sh --target all
+sh scripts/djinn.sh build
 mkdir -p data
 python3 scripts/store.py init data/example --scope work
 python3 scripts/store.py serve data/example
@@ -90,13 +91,14 @@ The current build is unqualified for sensitive or production data.
 ## Build and test
 
 ```sh
-./scripts/nil.sh build --target all
-./scripts/test.sh
+sh scripts/djinn.sh check
+sh scripts/djinn.sh build
+sh scripts/djinn.sh test
 ```
 
-For the interpreter only, use `--target vm` on both commands. The wrappers
-enable `NIL_STRICT_BOUNDS=1`. Set it explicitly when launching generated
-binaries yourself. The [development guide](docs/development.md) covers
+Djinn builds and tests both VM and native artifacts. Set
+`NIL_STRICT_BOUNDS=1` when launching generated binaries yourself. The
+[development guide](docs/development.md) covers VM-only commands and
 additional suites for record storage, guarded writes and recovery.
 
 [Design decisions](docs/design/README.md) · [Validation](docs/validation.md) ·

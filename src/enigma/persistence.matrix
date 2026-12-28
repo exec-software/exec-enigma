@@ -7,7 +7,7 @@ read everything from nil.std.core.convert
 read everything from nil.std.core
 read char_at, contains, substring from nil.std.text
 read authority_registry, open_authority, access_context from enigma.authority
-read evidence_store, open_store, proposition from enigma.ledger
+read evidence_store, open_store, proposition, event_position from enigma.ledger
 
 public durable_state begin class
     field database_id as text
@@ -248,8 +248,9 @@ valid_state receives snapshot as durable_state returns boolean begin paragraph
     !!! revision above it must still exist; otherwise an incomplete checkpoint
     !!! could silently turn missing evidence into a complete unknown answer.
     variable retained_tail as number is store.retained_from
-    variable withdrawn as array of number is []
+    variable withdrawn as array of boolean is []
     repeat for index from 0 to held
+        append no to withdrawn
         value event_id is store.event_ids at index
         !!! An identifier sits within the clock and ascends with position,
         !!! which is what keeps a withdrawal later than the assertion it names
@@ -287,12 +288,7 @@ valid_state receives snapshot as durable_state returns boolean begin paragraph
             !!! A retained withdrawal names a retained assertion. Compaction
             !!! reclaims a pair together and never one half of one, so a
             !!! dangling withdrawal is corrupt state rather than a gap.
-            variable target_index as number is minus 1
-            repeat for candidate from 0 to index
-                when (store.event_ids at candidate) equals target then
-                    set target_index to candidate
-                end when
-            end repeat
+            value target_index is event_position with identifiers being store.event_ids, event_id being target, end_offset being index
             when target_index is less than 0 then
                 give no
             end when
@@ -300,12 +296,8 @@ valid_state receives snapshot as durable_state returns boolean begin paragraph
                 (store.entities at target_index) does not equal (store.entities at index) then
                 give no
             end when
-            repeat for each previous in withdrawn
-                when previous equals target then
-                    give no
-                end when
-            end repeat
-            append target to withdrawn
+            when withdrawn at target_index then give no end when
+            set withdrawn at target_index to yes
         end when
         when event_kind does not equal 1 and event_kind does not equal 2 then
             give no
@@ -520,7 +512,14 @@ encode_with_admission receives snapshot as durable_state, operation as text retu
         end when
     end when
     set root to writer.set_node with node being root, key being "grants", replacement being grants
-    variable events is (new_array with nothing).unwrap with nothing
+    value grows_events is operation equals "support" or operation equals "oppose" or operation equals "withdraw"
+    variable event_limit as number is 524288
+    when operation equals "withdraw" then set event_limit to 393216 end when
+    when operation equals "support" or operation equals "oppose" then set event_limit to 391168 end when
+    !!! Each row is emitted by NILData, so its keys and escaping stay
+    !!! canonical. Parse the flat array once instead of reparsing the entire
+    !!! growing prefix on every array_append.
+    variable event_json as text is "["
     repeat for index from 0 to (the length of snapshot.store.event_ids)
         variable row is (new_object with nothing).unwrap with nothing
         set row to writer.set_number with node being row, key being "id", amount being snapshot.store.event_ids at index
@@ -533,22 +532,24 @@ encode_with_admission receives snapshot as durable_state, operation as text retu
         set row to writer.set_text with node being row, key being "entity", input being snapshot.store.entities at index
         set row to writer.set_number with node being row, key being "session", amount being snapshot.store.sessions at index
         set row to writer.set_number with node being row, key being "target", amount being snapshot.store.targets at index
-        set events to writer.append_node with node being events, item being row
-    end repeat
-    when operation equals "support" or operation equals "oppose" or operation equals "withdraw" then
-        value event_json is to_json with events
-        when event_json.is_error with nothing then
+        value row_json is to_json with row
+        when row_json.is_error with nothing or not writer.valid then
             give build encoding_result with code being "corrupt", payload being ""
         end when
-        variable event_limit as number is 393216
-        when operation equals "support" or operation equals "oppose" then
-            set event_limit to 391168
+        when index is greater than 0 then set event_json to event_json plus "," end when
+        set event_json to event_json plus (row_json.unwrap with nothing)
+        when (the length of event_json) plus 1 is greater than event_limit then
+            when grows_events or operation equals "install" or operation equals "delegate" then
+                give build encoding_result with code being "capacity", payload being ""
+            end when
+            give build encoding_result with code being "state_too_large", payload being ""
         end when
-        when (the length of (event_json.unwrap with nothing)) is greater than event_limit then
-            give build encoding_result with code being "capacity", payload being ""
-        end when
+    end repeat
+    value events is from_json with event_json plus "]"
+    when events.is_error with nothing then
+        give build encoding_result with code being "corrupt", payload being ""
     end when
-    set root to writer.set_node with node being root, key being "events", replacement being events
+    set root to writer.set_node with node being root, key being "events", replacement being (events.unwrap with nothing)
     when not writer.valid then
         give build encoding_result with code being "corrupt", payload being ""
     end when
@@ -908,6 +909,11 @@ public lowercase_hex_digest receives digest as text returns boolean begin paragr
 end paragraph
 
 public build_envelope receives payload as text, digest as text returns envelope_text begin paragraph
+    give build_versioned_envelope with payload being payload, digest being digest,
+        format_name being (envelope_format with nothing)
+end paragraph
+
+public build_versioned_envelope receives payload as text, digest as text, format_name as text returns envelope_text begin paragraph
     when not (lowercase_hex_digest with digest being digest) then
         give malformed_text with nothing
     end when
@@ -916,7 +922,7 @@ public build_envelope receives payload as text, digest as text returns envelope_
         give malformed_text with nothing
     end when
     variable root is root_result.unwrap with nothing
-    value format_node is string_value with (envelope_format with nothing)
+    value format_node is string_value with format_name
     value payload_node is string_value with payload
     value digest_node is string_value with digest
     when format_node.is_error with nothing or payload_node.is_error with nothing or
@@ -952,6 +958,10 @@ end paragraph
 !!! Structural decode only. The digest is returned as claimed, never trusted;
 !!! confirm_envelope compares it against one the caller recomputed.
 public read_envelope receives content as text returns envelope_view begin paragraph
+    give read_versioned_envelope with content being content, format_name being (envelope_format with nothing)
+end paragraph
+
+public read_versioned_envelope receives content as text, format_name as text returns envelope_view begin paragraph
     when (the length of content) is greater than (envelope_limit with nothing) then
         give build envelope_view with code being "too_large", payload being "", digest being ""
     end when
@@ -971,7 +981,7 @@ public read_envelope receives content as text returns envelope_view begin paragr
         digest_found.is_error with nothing then
         give malformed_view with nothing
     end when
-    when (format_found.unwrap with nothing) does not equal (envelope_format with nothing) then
+    when (format_found.unwrap with nothing) does not equal format_name then
         give malformed_view with nothing
     end when
     value digest is digest_found.unwrap with nothing

@@ -220,12 +220,14 @@ class Store:
         except shards.ShardError as error:
             if str(error) != "absent":
                 raise StoreError("corrupt") from error
+        except StoreError as error:
+            raise StoreError("corrupt") from error
         return self._load_legacy()
 
     def _shards(self) -> shards.ShardStore:
         if getattr(self, "shard_store", None) is None:
             self.shard_store = shards.ShardStore(self.directory, self.io,
-                                                 cap=self.shard_cap)
+                                                 cap=self.shard_cap, max_payload_bytes=MAX_PAYLOAD)
         return self.shard_store
 
     def _load_legacy(self) -> str:

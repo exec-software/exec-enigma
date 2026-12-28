@@ -15,9 +15,9 @@ small working vertical slice over broad APIs with placeholder behavior.
 Run:
 
 ```sh
-./scripts/test.sh
+sh scripts/djinn.sh setup
+sh scripts/djinn.sh test
 ./scripts/test-durable-client.sh
-./scripts/test-matrix-host.sh
 ```
 
 This checks analyzer warnings, Matrix tests, builds, the CLI contract on VM

@@ -13,6 +13,7 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
@@ -43,6 +44,68 @@ def legacy_bytes(payload: str) -> bytes:
     envelope = {"format": FORMAT, "payload": payload,
                 "sha256": hashlib.sha256(payload.encode("utf-8")).hexdigest()}
     return json.dumps(envelope, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+class ShardRecoveryTests(unittest.TestCase):
+    def test_missing_referenced_data_does_not_restore_stale_legacy_state(self):
+        for missing in ("directory", "shard"):
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                path = root / "store"
+                with Store(str(path), worker, create=True, shard_cap=100) as store:
+                    store.commit(engine_payload(which="current"))
+                manifest = path / shards.MANIFEST
+                manifest_bytes = manifest.read_bytes()
+                stale = path / CHECKPOINT
+                stale_bytes = legacy_bytes(engine_payload(which="stale"))
+                stale.write_bytes(stale_bytes)
+                stale.chmod(0o600)
+                shard_directory = path / shards.SHARD_DIR
+                victim = shard_directory if missing == "directory" else next(shard_directory.iterdir())
+                victim.rename(root / "unavailable")
+
+                with Store(str(path), worker) as store:
+                    with self.assertRaisesRegex(StoreError, "^corrupt$"):
+                        store.recover()
+                self.assertEqual(manifest.read_bytes(), manifest_bytes)
+                self.assertEqual(stale.read_bytes(), stale_bytes)
+
+    def test_hardlinked_manifest_and_shards_are_refused(self):
+        for entry in ("manifest", "shard"):
+            with self.subTest(entry=entry), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                path = root / "store"
+                payload = engine_payload(which="current")
+                with Store(str(path), worker, create=True, shard_cap=100) as store:
+                    store.commit(payload)
+                manifest = path / shards.MANIFEST
+                manifest_bytes = manifest.read_bytes()
+                victim = manifest if entry == "manifest" else next((path / shards.SHARD_DIR).iterdir())
+                os.link(victim, root / "alias")
+
+                with Store(str(path), worker, shard_cap=100) as store:
+                    with self.assertRaisesRegex(StoreError, "^corrupt$"):
+                        store.load()
+                    if entry == "shard":
+                        with self.assertRaisesRegex(StoreError, "^storage_error$"):
+                            store.commit(payload)
+                self.assertEqual(manifest.read_bytes(), manifest_bytes)
+
+    def test_moved_shard_directory_cannot_publish_using_pinned_descriptor(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "store"
+            with Store(str(path), worker, create=True) as store:
+                store.commit(engine_payload(which="current"))
+                manifest = path / shards.MANIFEST
+                manifest_bytes = manifest.read_bytes()
+                shard_directory = path / shards.SHARD_DIR
+                shard_directory.rename(root / "previous")
+                shard_directory.mkdir(mode=0o700)
+
+                with self.assertRaisesRegex(StoreError, "^storage_error$"):
+                    store.commit(engine_payload(which="next"))
+                self.assertEqual(manifest.read_bytes(), manifest_bytes)
 
 
 def main() -> int:

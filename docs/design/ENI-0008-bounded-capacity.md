@@ -110,8 +110,9 @@ the former 128-event boundary. Byte-capacity checks must independently inspect
 the checkpoint, prove no partial mutation or identifier advance, prove the
 clock floor was committed, and reopen with fresh admission.
 
-Every durable call still decodes and re-encodes one bounded checkpoint. Event
-and withdrawal membership scans can perform quadratic work. This expansion is
-for larger bounded application prototypes; indexes, incremental storage,
-snapshot-bound continuation, backup/restore, native admission, encryption, and
-production qualification remain separate work.
+Every durable call still decodes and re-encodes one bounded checkpoint. Target
+validation searches the ordered prefix of earlier events, and compaction marks
+retired row offsets before copying the remaining rows. The encoder uses
+NILData for each event row and assembles the flat array once. The payload shape
+and admission budgets stay the same. Decoding and historical membership
+scans can still perform quadratic work.

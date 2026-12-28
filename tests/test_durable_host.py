@@ -1,6 +1,5 @@
 """Filesystem and acknowledgement tests; engine recovery is tested in Matrix."""
 
-import hashlib
 import importlib.util
 import io
 import json
@@ -14,6 +13,7 @@ import time
 import unittest
 from unittest import mock
 
+from host_checkpoint import capture_checkpoint, checkpoint, legacy_checkpoint, restore_checkpoint
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("enigma_store_host", ROOT / "scripts" / "store.py")
@@ -58,9 +58,22 @@ class FakeWorker:
                 "receipt": receipt}
 
 
+def sync_event(database: Path, descriptor: int) -> str:
+    info = os.fstat(descriptor)
+    if not stat.S_ISDIR(info.st_mode):
+        return "file_sync"
+    if os.path.samestat(info, database.stat()):
+        return "database_directory_sync"
+    if os.path.samestat(info, database.parent.stat()):
+        return "parent_directory_sync"
+    assert os.path.samestat(info, (database / host.shards.SHARD_DIR).stat())
+    return "shard_directory_sync"
+
+
 class FaultIO(host.PosixIO):
-    def __init__(self, phase=None, short_writes=False):
-        self.phase = phase
+    def __init__(self, database, short_writes=False):
+        self.database = database
+        self.phase = None
         self.short_writes = short_writes
         self.events = []
 
@@ -73,15 +86,16 @@ class FaultIO(host.PosixIO):
         return super().write(descriptor, data)
 
     def sync(self, descriptor):
-        kind = "directory_sync" if stat.S_ISDIR(os.fstat(descriptor).st_mode) else "file_sync"
+        kind = sync_event(self.database, descriptor)
         self.events.append(kind)
         if self.phase == kind:
             raise OSError("synthetic sync failure")
         return super().sync(descriptor)
 
     def replace(self, source, destination, directory):
-        self.events.append("replace")
-        if self.phase == "replace":
+        kind = "manifest_replace" if destination == host.shards.MANIFEST else "shard_replace"
+        self.events.append(kind)
+        if self.phase == kind:
             raise OSError("synthetic rename failure")
         return super().replace(source, destination, directory)
 
@@ -99,8 +113,18 @@ class DurableHostTests(unittest.TestCase):
         with host.Store(str(self.path), self.worker, create=True, io=io_boundary) as store:
             return store.initialize("synthetic")
 
-    def read_envelope(self):
-        return json.loads((self.path / host.CHECKPOINT).read_bytes())
+    @property
+    def manifest(self) -> Path:
+        return self.path / host.shards.MANIFEST
+
+    def assert_durable_publication(self, events, *, new_database=False):
+        expected = ["file_sync", "shard_replace", "shard_directory_sync",
+                    "file_sync", "manifest_replace", "database_directory_sync"]
+        if new_database:
+            expected.append("parent_directory_sync")
+        remaining = iter(events)
+        for event in expected:
+            self.assertIn(event, remaining, f"{event} missing or out of order in {events}")
 
     def test_vm_worker_prefers_renamed_nil_sdk_sibling(self):
         root = Path(self.temporary.name) / "exec-enigma"
@@ -118,50 +142,57 @@ class DurableHostTests(unittest.TestCase):
             self.assertEqual(host._worker_command("vm"), [str(legacy), str(worker)])
 
     def test_initialization_uses_private_files_and_syncs_before_acknowledgement(self):
-        boundary = FaultIO(short_writes=True)
+        boundary = FaultIO(self.path, short_writes=True)
         created = self.initialize(boundary)
         self.assertEqual(created["code"], "created")
         self.assertEqual(created["generation"], 0)
         self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o700)
-        self.assertEqual(stat.S_IMODE((self.path / host.CHECKPOINT).stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE((self.path / host.shards.SHARD_DIR).stat().st_mode), 0o700)
+        files, _ = capture_checkpoint(self.path)
+        self.assertGreater(len(files), 1)
+        for name in files:
+            self.assertEqual(stat.S_IMODE((self.path / name).stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE((self.path / host.LOCK).stat().st_mode), 0o600)
         self.assertGreater(boundary.events.count("write"), 1)
-        self.assertEqual(boundary.events[-4:], ["file_sync", "replace", "directory_sync", "directory_sync"])
-        envelope = self.read_envelope()
-        self.assertEqual(envelope["sha256"], hashlib.sha256(envelope["payload"].encode()).hexdigest())
+        self.assert_durable_publication(boundary.events, new_database=True)
 
     def test_recovery_rotates_incarnation_and_commits_before_ready(self):
         created = self.initialize()
-        boundary = FaultIO()
+        boundary = FaultIO(self.path)
         with host.Store(str(self.path), self.worker, io=boundary) as store:
             ready = store.recover()
             self.assertEqual(ready["code"], "ready")
             self.assertEqual(ready["generation"], 1)
             self.assertNotEqual(ready["instance"], created["instance"])
-            self.assertEqual(json.loads(self.read_envelope()["payload"])["incarnation"], ready["instance"])
-            self.assertEqual(boundary.events[-3:], ["file_sync", "replace", "directory_sync"])
+            self.assertEqual(checkpoint(self.path)[1]["incarnation"], ready["instance"])
+            self.assert_durable_publication(boundary.events)
 
     def test_missing_primary_never_initializes_or_uses_a_backup(self):
         self.initialize()
-        (self.path / host.CHECKPOINT).rename(self.path / "checkpoint.backup")
+        self.manifest.rename(self.path / "manifest.backup")
         calls = len(self.worker.calls)
         with host.Store(str(self.path), self.worker) as store:
             with self.assertRaisesRegex(host.StoreError, "corrupt"):
                 store.recover()
         self.assertEqual(len(self.worker.calls), calls)
-        self.assertFalse((self.path / host.CHECKPOINT).exists())
+        self.assertFalse(self.manifest.exists())
 
     def test_corruption_never_falls_back_to_an_older_checkpoint(self):
         self.initialize()
-        backup = (self.path / host.CHECKPOINT).read_bytes()
-        (self.path / "checkpoint.backup").write_bytes(backup)
-        envelope = self.read_envelope()
+        _, older = capture_checkpoint(self.path)
+        with host.Store(str(self.path), self.worker) as store:
+            store.recover()
+        backup = legacy_checkpoint(older)
+        restore_checkpoint(self.path, {host.CHECKPOINT: backup})
+        envelope = json.loads(self.manifest.read_bytes())
         envelope["payload"] += " "
-        (self.path / host.CHECKPOINT).write_text(json.dumps(envelope))
+        self.manifest.write_text(json.dumps(envelope), encoding="utf-8")
+        calls = len(self.worker.calls)
         with host.Store(str(self.path), self.worker) as store:
             with self.assertRaisesRegex(host.StoreError, "corrupt"):
                 store.recover()
-        self.assertEqual((self.path / "checkpoint.backup").read_bytes(), backup)
+        self.assertEqual(len(self.worker.calls), calls)
+        self.assertEqual((self.path / host.CHECKPOINT).read_bytes(), backup)
 
     def test_duplicate_keys_nonfinite_numbers_and_bad_unicode_are_rejected(self):
         for value in (b'{"a":1,"a":2}', b'{"a":NaN}', b'{"a":Infinity}',
@@ -173,11 +204,11 @@ class DurableHostTests(unittest.TestCase):
 
     def test_envelope_requires_exact_keys_and_digest(self):
         self.initialize()
-        original = self.read_envelope()
+        original = json.loads(self.manifest.read_bytes())
         for change in ({**original, "extra": 1}, {**original, "format": "other"},
                        {**original, "sha256": "0" * 64}):
             with self.subTest(change=change):
-                (self.path / host.CHECKPOINT).write_text(json.dumps(change))
+                self.manifest.write_text(json.dumps(change), encoding="utf-8")
                 with host.Store(str(self.path), self.worker) as store:
                     with self.assertRaises(host.StoreError):
                         store.recover()
@@ -192,14 +223,14 @@ class DurableHostTests(unittest.TestCase):
 
     def test_existing_directory_is_never_reinitialized(self):
         self.initialize()
-        previous = (self.path / host.CHECKPOINT).read_bytes()
+        previous, _ = capture_checkpoint(self.path)
         with self.assertRaisesRegex(host.StoreError, "exists"):
             host.Store(str(self.path), self.worker, create=True)
-        self.assertEqual((self.path / host.CHECKPOINT).read_bytes(), previous)
+        self.assertEqual(capture_checkpoint(self.path)[0], previous)
 
     def test_symlink_and_hardlinked_primary_are_rejected(self):
         self.initialize()
-        primary = self.path / host.CHECKPOINT
+        primary = self.manifest
         real = self.path / "real"
         primary.rename(real)
         primary.symlink_to(real.name)
@@ -222,31 +253,36 @@ class DurableHostTests(unittest.TestCase):
         with self.assertRaisesRegex(host.StoreError, "unsafe_file"):
             host.Store(str(self.path), self.worker)
         os.chmod(self.path / host.LOCK, 0o600)
-        os.chmod(self.path / host.CHECKPOINT, 0o644)
+        self.manifest.chmod(0o644)
         with host.Store(str(self.path), self.worker) as store:
             with self.assertRaises(host.StoreError):
                 store.recover()
 
     def test_storage_failures_poison_service_and_never_return_a_receipt(self):
         self.initialize()
-        for phase in ("write", "file_sync", "replace", "directory_sync"):
+        for phase in ("write", "file_sync", "shard_replace", "shard_directory_sync",
+                      "manifest_replace", "database_directory_sync"):
             with self.subTest(phase=phase):
-                boundary = FaultIO()
+                boundary = FaultIO(self.path)
                 with host.Store(str(self.path), self.worker, io=boundary) as store:
                     ready = store.recover()
-                    before = (self.path / host.CHECKPOINT).read_bytes()
+                    before, _ = capture_checkpoint(self.path)
                     boundary.phase = phase
                     with self.assertRaisesRegex(host.StoreError, "storage_error"):
                         store.apply({"instance": ready["instance"], "marker": phase})
                     self.assertTrue(store.poisoned)
                     with self.assertRaisesRegex(host.StoreError, "poisoned"):
                         store.apply({"instance": ready["instance"]})
-                    if phase != "directory_sync":
-                        self.assertEqual((self.path / host.CHECKPOINT).read_bytes(), before)
-                self.assertFalse(any(p.name.startswith(".checkpoint-") for p in self.path.iterdir()))
+                    if phase == "database_directory_sync":
+                        self.assertEqual(checkpoint(self.path)[1]["marker"], phase)
+                    else:
+                        self.assertEqual(capture_checkpoint(self.path)[0], before)
+                self.assertFalse(any(self.path.rglob(".tmp-*")))
 
     def test_abrupt_commit_crashes_preserve_a_complete_canonical_checkpoint(self):
-        phases = ("partial_write", "after_file_sync", "after_replace", "after_directory_sync")
+        phases = ("partial_write", "after_shard_file_sync", "after_shard_replace",
+                  "after_shard_directory_sync", "after_manifest_file_sync",
+                  "after_manifest_replace", "after_manifest_directory_sync")
         for phase in phases:
             with self.subTest(phase=phase):
                 path = Path(self.temporary.name) / phase
@@ -259,6 +295,9 @@ class DurableHostTests(unittest.TestCase):
                 candidate = json.dumps(candidate_state, separators=(",", ":"))
 
                 class CrashIO(host.PosixIO):
+                    shard_replaced = False
+                    manifest_replaced = False
+
                     def write(self, descriptor, data):
                         if phase == "partial_write":
                             os.write(descriptor, data[:max(1, len(data) // 2)])
@@ -266,15 +305,29 @@ class DurableHostTests(unittest.TestCase):
                         return super().write(descriptor, data)
 
                     def sync(self, descriptor):
-                        is_directory = stat.S_ISDIR(os.fstat(descriptor).st_mode)
+                        kind = sync_event(path, descriptor)
                         super().sync(descriptor)
-                        if ((phase == "after_file_sync" and not is_directory)
-                                or (phase == "after_directory_sync" and is_directory)):
+                        if kind == "file_sync":
+                            completed = ("after_manifest_file_sync" if self.shard_replaced
+                                         else "after_shard_file_sync")
+                        elif kind == "shard_directory_sync" and self.shard_replaced:
+                            completed = "after_shard_directory_sync"
+                        elif kind == "database_directory_sync" and self.manifest_replaced:
+                            completed = "after_manifest_directory_sync"
+                        else:
+                            completed = ""
+                        if phase == completed:
                             os._exit(73)
 
                     def replace(self, source, destination, directory):
                         super().replace(source, destination, directory)
-                        if phase == "after_replace":
+                        if destination == host.shards.MANIFEST:
+                            self.manifest_replaced = True
+                            completed = "after_manifest_replace"
+                        else:
+                            self.shard_replaced = True
+                            completed = "after_shard_replace"
+                        if phase == completed:
                             os._exit(73)
 
                 receipt_reader, receipt_writer = os.pipe()
@@ -316,29 +369,30 @@ class DurableHostTests(unittest.TestCase):
                 # cleanup released it despite bypassing Python finally blocks.
                 with host.Store(str(path), self.worker) as recovered:
                     payload = recovered.load()
-                self.assertIn(payload, (previous, candidate))
-                if phase in ("partial_write", "after_file_sync"):
-                    self.assertEqual(payload, previous)
-                    self.assertTrue(any(item.name.startswith(".checkpoint-")
-                                        for item in path.iterdir()))
-                if phase == "after_directory_sync":
-                    self.assertEqual(payload, candidate)
+                manifest_replaced = phase in ("after_manifest_replace", "after_manifest_directory_sync")
+                expected = candidate if manifest_replaced else previous
+                self.assertEqual(payload, expected)
+                self.assertEqual(capture_checkpoint(path)[1], expected.encode("utf-8"))
+                if phase in ("partial_write", "after_shard_file_sync"):
+                    self.assertTrue(any((path / host.shards.SHARD_DIR).glob(".tmp-*")))
+                if phase == "after_manifest_file_sync":
+                    self.assertTrue(any(path.glob(".tmp-*")))
 
     def test_stale_instance_denial_does_not_rewrite_checkpoint(self):
         self.initialize()
-        boundary = FaultIO()
+        boundary = FaultIO(self.path)
         with host.Store(str(self.path), self.worker, io=boundary) as store:
             store.recover()
-            before = (self.path / host.CHECKPOINT).read_bytes()
+            before, _ = capture_checkpoint(self.path)
             boundary.events.clear()
             denied = store.apply({"instance": "0" * 32})
             self.assertEqual(denied, {"code": "denied", "instance": "", "generation": 0})
             self.assertEqual(boundary.events, [])
-            self.assertEqual((self.path / host.CHECKPOINT).read_bytes(), before)
+            self.assertEqual(capture_checkpoint(self.path)[0], before)
 
     def test_bad_worker_binding_is_not_published(self):
         self.initialize()
-        before = (self.path / host.CHECKPOINT).read_bytes()
+        before, _ = capture_checkpoint(self.path)
         def bad_worker(envelope):
             reply = self.worker(envelope)
             reply["receipt"]["instance"] = "0" * 32
@@ -347,31 +401,31 @@ class DurableHostTests(unittest.TestCase):
             with self.assertRaisesRegex(host.StoreError, "worker_protocol"):
                 store.recover()
             self.assertTrue(store.poisoned)
-        self.assertEqual((self.path / host.CHECKPOINT).read_bytes(), before)
+        self.assertEqual(capture_checkpoint(self.path)[0], before)
 
     def test_changed_denial_still_commits_before_metadata_free_receipt(self):
         self.initialize()
-        boundary = FaultIO()
+        boundary = FaultIO(self.path)
         with host.Store(str(self.path), self.worker, io=boundary) as store:
             ready = store.recover()
             boundary.events.clear()
             denied = store.apply({"instance": ready["instance"], "denied": True})
             self.assertEqual(denied, {"code": "denied", "instance": "", "generation": 0})
-            self.assertEqual(json.loads(self.read_envelope()["payload"])["generation"], 2)
-            self.assertEqual(boundary.events[-3:], ["file_sync", "replace", "directory_sync"])
+            self.assertEqual(checkpoint(self.path)[1]["generation"], 2)
+            self.assert_durable_publication(boundary.events)
 
     def test_fifo_primary_is_rejected_without_blocking(self):
         self.initialize()
-        (self.path / host.CHECKPOINT).unlink()
-        os.mkfifo(self.path / host.CHECKPOINT, 0o600)
+        self.manifest.unlink()
+        os.mkfifo(self.manifest, 0o600)
         with host.Store(str(self.path), self.worker) as store:
             with self.assertRaises(host.StoreError):
                 store.recover()
 
     def test_worker_output_is_bounded_and_exactly_one_json_line(self):
-        for program in ("print('{}'); print('{}')", "print('x' * 2200000)",
+        for program in ("print('{}'); print('{}')", "print('{}' + ' ' * 1024)",
                         "import sys; sys.stderr.write('failure')", "print('{bad')"):
-            with self.subTest(program=program):
+            with self.subTest(program=program), mock.patch.object(host, "MAX_WORKER_OUTPUT", 1024):
                 transport = host._worker_transport([sys.executable, "-c", program])
                 with self.assertRaises(host.StoreError):
                     transport({"input": "fixture"})
@@ -402,11 +456,15 @@ class DurableHostTests(unittest.TestCase):
                     stopped = True
                     break
                 status = Path(f"/proc/{child}/stat")
-                if status.exists() and status.read_text().split(") ", 1)[1].startswith("Z "):
-                    stopped = True
-                    break
+                try:
+                    if status.read_text().split(") ", 1)[1].startswith("Z "):
+                        stopped = True
+                        break
+                except FileNotFoundError:
+                    pass
                 time.sleep(0.01)
             self.assertTrue(stopped, "worker descendant survived owned-group cleanup")
+            child = None
         finally:
             if child is not None:
                 try:
@@ -416,7 +474,7 @@ class DurableHostTests(unittest.TestCase):
 
     def test_commit_failure_stops_main_before_next_request(self):
         self.initialize()
-        boundary = FaultIO()
+        boundary = FaultIO(self.path)
         output, errors = io.StringIO(), io.StringIO()
         worker = self.worker
         def failing_worker(envelope):

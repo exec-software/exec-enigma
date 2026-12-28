@@ -12,7 +12,7 @@ entity/session in JSON does not authenticate it.
 From the repository root with a complete NIL SDK selected:
 
 ```sh
-./scripts/build-storage.sh --target all
+sh scripts/djinn.sh build
 mkdir -p data
 python3 scripts/store.py init data/example --scope work --target vm
 python3 scripts/store.py serve data/example --target vm
@@ -153,25 +153,29 @@ empty, and a fully scanned view at or above the horizon remains exact.
 `inspect` returns `not_found` for a reclaimed assertion. Reclaimed history
 cannot be recovered from this store.
 
-The payload schema is `enigma.state.v3`. Earlier schemas are rejected rather
-than silently migrated; no migration or backup/restore facility exists yet.
+The payload schema is `enigma.state.v3`. Both disk layouts carry that schema.
+The Python host converts a valid single-file checkpoint into shards on its
+next commit. Earlier payload schemas still require a separate migration.
 
 ## Recovery and failures
 
-The authoritative file is `checkpoint.json`. Its versioned SHA-256 envelope
-protects the exact Matrix payload against accidental corruption. Semantic
-validation also checks event history and grant ancestry. Data is plaintext;
-owner-only modes are not encryption or protection against a privileged host.
+The Python host publishes `manifest.json` and content-addressed files under
+`shards/`. A present manifest is authoritative and every referenced shard
+must validate. With no manifest, the hosts can open a valid legacy
+`checkpoint.json`. The Matrix host creates single-file stores and retains the
+layout of an existing store when it opens it.
 
-Each commit writes a new private file, synchronizes it, atomically replaces the
-checkpoint, and synchronizes the directory before returning the receipt. Initial
-creation also synchronizes the parent. Reads and denials commit too, because
-they can advance permission time. A failed or uncertain commit terminates the
-session; do not continue using stale in-memory authority.
+The hosts verify the whole payload digest and validate event history and grant
+ancestry before admitting a session. They sync new shards and their directory
+before publishing a sharded manifest, then sync the publication directory
+before acknowledging the operation. Creation also syncs the parent. Reads and
+denials can commit an updated permission clock.
 
-A torn, corrupt, or missing primary blocks opening. Older backups and orphaned
-staging files are never selected automatically. Interrupted operations may have
-committed without a receipt; inspect the recovered state before retrying.
+A corrupt manifest or a missing referenced shard blocks opening even when a
+legacy checkpoint is present. Staging files and orphaned shards have no
+authority. A failed publication terminates the session. Interrupted operations
+may have committed without a receipt, so inspect recovered state before
+retrying. Files are plaintext and access depends on owner-only filesystem modes.
 Requests are limited to 64 KiB per line, Matrix payloads to 512 KiB under NIL's
 text-length operation, and checkpoint envelopes to 1 MiB. The prototype holds
 1,024 retained events and 256 retained grant rows. Assertions stop at 1,023

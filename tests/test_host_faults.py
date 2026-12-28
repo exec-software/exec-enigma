@@ -35,8 +35,13 @@ import subprocess
 import tempfile
 import unittest
 
+from host_checkpoint import canonical_path, capture_checkpoint, checkpoint, write_state
+
 
 HOST_COMMAND = shlex.split(os.environ.get("ENIGMA_HOST_COMMAND", ""))
+TARGET = os.environ.get("ENIGMA_HOST_FAULT_TARGET", "vm")
+if TARGET not in ("vm", "native"):
+    raise ValueError("ENIGMA_HOST_FAULT_TARGET must be vm or native")
 REASON = "set ENIGMA_HOST_COMMAND to a durable host to exercise"
 
 
@@ -61,13 +66,13 @@ class HostFaultTests(unittest.TestCase):
         subprocess.run(["rm", "-rf", str(self.workspace)], check=False)
 
     def initialize(self) -> dict:
-        result = subprocess.run([*HOST_COMMAND, "init", str(self.database), "--scope", "work"],
+        result = subprocess.run([*HOST_COMMAND, "init", str(self.database), "--scope", "work", "--target", TARGET],
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr.decode("utf-8", "replace"))
         return json.loads(result.stdout)
 
     def serve(self, requests: bytes = b"", *, preexec=None, timeout: int = 60):
-        return subprocess.run([*HOST_COMMAND, "serve", str(self.database)],
+        return subprocess.run([*HOST_COMMAND, "serve", str(self.database), "--target", TARGET],
                               input=requests, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, timeout=timeout,
                               preexec_fn=preexec)
@@ -90,8 +95,8 @@ class HostFaultTests(unittest.TestCase):
             pending += chunk
         return pending
 
-    def checkpoint(self) -> bytes:
-        return (self.database / "checkpoint.json").read_bytes()
+    def checkpoint(self) -> dict[str, bytes]:
+        return capture_checkpoint(self.database)[0]
 
     def test_a_failed_commit_never_acknowledges_recovery(self) -> None:
         self.initialize()
@@ -106,10 +111,19 @@ class HostFaultTests(unittest.TestCase):
 
     def test_an_unwritable_directory_stops_the_session_without_a_receipt(self) -> None:
         self.initialize()
+        self.assert_publication_refused(self.database)
+
+    def test_an_unwritable_shard_directory_keeps_the_committed_generation(self) -> None:
+        self.initialize()
+        _, state = checkpoint(self.database)
+        write_state(self.database, state, shard_cap=127)
+        self.assert_publication_refused(self.database / "shards")
+
+    def assert_publication_refused(self, unwritable: Path) -> None:
         # Readiness is acknowledged first, and only then does publication
         # become impossible. Denying it before startup would test the opposite
         # thing: the directory preflight, which refuses to serve at all.
-        process = subprocess.Popen([*HOST_COMMAND, "serve", str(self.database)],
+        process = subprocess.Popen([*HOST_COMMAND, "serve", str(self.database), "--target", TARGET],
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, bufsize=0)
         try:
@@ -118,7 +132,7 @@ class HostFaultTests(unittest.TestCase):
             # Recovery committed a fresh incarnation to become ready, so the
             # baseline is the checkpoint as of readiness, not as of creation.
             before = self.checkpoint()
-            self.database.chmod(0o500)
+            unwritable.chmod(0o500)
             # The request has to bind the live incarnation, or the engine
             # denies it before its body and the denial changes nothing, so
             # there would be no publication to fail.
@@ -130,7 +144,7 @@ class HostFaultTests(unittest.TestCase):
             process.stdin.flush()
             remainder, _ = process.communicate(timeout=30)
         finally:
-            self.database.chmod(0o700)
+            unwritable.chmod(0o700)
             if process.poll() is None:
                 process.kill()
                 process.wait(timeout=10)
@@ -142,21 +156,24 @@ class HostFaultTests(unittest.TestCase):
 
     def test_unsafe_modes_are_refused_before_serving(self) -> None:
         self.initialize()
-        for name, mode in (("", 0o755), ("checkpoint.json", 0o644), (".lock", 0o644)):
-            target = self.database / name if name else self.database
+        cases = [(self.database, 0o755), (canonical_path(self.database), 0o644),
+                 (self.database / ".lock", 0o644)]
+        if (self.database / "shards").is_dir():
+            cases.append((self.database / "shards", 0o755))
+        for target, mode in cases:
             original = stat.S_IMODE(target.stat().st_mode)
             target.chmod(mode)
             try:
                 result = self.serve()
                 self.assertNotEqual(result.returncode, 0,
-                                    f"serving should refuse mode {mode:o} on {name or 'the directory'}")
+                                    f"serving should refuse mode {mode:o} on {target.name}")
                 self.assertNotIn(b'"ready"', result.stdout)
             finally:
                 target.chmod(original)
 
     def test_a_checkpoint_that_is_not_a_private_regular_file_fails_closed(self) -> None:
         self.initialize()
-        canonical = self.database / "checkpoint.json"
+        canonical = canonical_path(self.database)
         saved = canonical.read_bytes()
         elsewhere = self.workspace / "elsewhere.json"
         elsewhere.write_bytes(saved)
@@ -192,7 +209,7 @@ class HostFaultTests(unittest.TestCase):
 
     def test_request_framing_is_bounded_and_malformed_input_does_not_commit(self) -> None:
         self.initialize()
-        process = subprocess.Popen([*HOST_COMMAND, "serve", str(self.database)],
+        process = subprocess.Popen([*HOST_COMMAND, "serve", str(self.database), "--target", TARGET],
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, bufsize=0)
         try:
@@ -223,7 +240,7 @@ class HostFaultTests(unittest.TestCase):
 
     def test_a_truncated_or_rewritten_envelope_fails_closed(self) -> None:
         self.initialize()
-        canonical = self.database / "checkpoint.json"
+        canonical = canonical_path(self.database)
         saved = canonical.read_bytes()
         envelope = json.loads(saved)
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,6 +13,8 @@ import sys
 import tempfile
 import time
 import unittest
+
+from host_checkpoint import canonical_path, capture_checkpoint, checkpoint, restore_checkpoint, write_state
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,12 +33,6 @@ CLAIM = {"subject": "sample:release", "relation": "ready", "object_value": "yes"
 
 def caller(entity: str = "agent:a", session: int = 11, tick: int = 10) -> dict:
     return {"entity": entity, "session": session, "audience": "enigma", "tick": tick}
-
-
-def checkpoint(path: Path) -> tuple[bytes, dict]:
-    content = (path / "checkpoint.json").read_bytes()
-    envelope = json.loads(content)
-    return content, json.loads(envelope["payload"])
 
 
 class HostSession:
@@ -249,16 +244,12 @@ class StorageRecoveryTests(unittest.TestCase):
             with self.subTest(target=target), tempfile.TemporaryDirectory(prefix="enigma-discovery-") as temporary:
                 path = Path(temporary) / "db"
                 self.initialize(path, target)
-                canonical = path / "checkpoint.json"
-                envelope = json.loads(canonical.read_bytes())
-                state = json.loads(envelope["payload"])
+                _, state = checkpoint(path)
                 state["revision"] = 128
                 state["events"] = [{"id": i, "kind": 1, "subject": content, "relation": content,
                                     "object_value": content, "polarity": i % 2, "source": content,
                                     "entity": actor, "session": 77, "target": 0} for i in range(1, 129)]
-                envelope["payload"] = json.dumps(state, ensure_ascii=False, separators=(",", ":"))
-                envelope["sha256"] = hashlib.sha256(envelope["payload"].encode("utf-8")).hexdigest()
-                canonical.write_text(json.dumps(envelope, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                write_state(path, state)
                 with HostSession(path, target) as host:
                     grant = self.install(host, operations=1)["grant_id"]
                     found = self.discover(host, grant)
@@ -426,29 +417,25 @@ class StorageRecoveryTests(unittest.TestCase):
                     with HostSession(path, target) as host:
                         issued = self.install(host)
                         self.assertEqual(issued["code"], "ok")
-                        older, _state = checkpoint(path)
-                        backup = path / "older-valid-backup.json"
-                        backup.write_bytes(older)
-                        backup.chmod(0o600)
+                        older, _ = capture_checkpoint(path)
+                        backup = path / "older-valid-backup"
+                        restore_checkpoint(backup, older)
                         revoked = host.request({"op": "revoke", "caller": caller(), "grant_id": issued["grant_id"]})
                         self.assertEqual(revoked["code"], "ok")
-                    canonical = path / "checkpoint.json"
+                    canonical = canonical_path(path)
                     content = canonical.read_bytes()
                     if variant == "missing":
                         canonical.unlink()
                     elif variant == "truncated":
                         canonical.write_bytes(content[:len(content) // 2])
-                    else:
+                    elif variant == "checksum":
                         envelope = json.loads(content)
-                        state = json.loads(envelope["payload"])
-                        if variant == "checksum":
-                            state["clock_floor"] += 1
-                        else:
-                            state["grants"][0]["parent"] = 1
-                        envelope["payload"] = json.dumps(state, separators=(",", ":"))
-                        if variant == "semantic":
-                            envelope["sha256"] = hashlib.sha256(envelope["payload"].encode("utf-8")).hexdigest()
+                        envelope["payload"] += " "
                         canonical.write_text(json.dumps(envelope), encoding="utf-8")
+                    else:
+                        _, state = checkpoint(path)
+                        state["grants"][0]["parent"] = 1
+                        write_state(path, state)
                     broken = canonical.read_bytes() if canonical.exists() else None
                     result = subprocess.run(
                         [*HOST_COMMAND, "serve", str(path), "--target", target],
@@ -458,7 +445,7 @@ class StorageRecoveryTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertEqual(result.stdout, b"")
                     self.assertIn(b"enigma store: corrupt", result.stderr)
-                    self.assertEqual(backup.read_bytes(), older)
+                    self.assertEqual(capture_checkpoint(backup)[0], older)
                     if broken is None:
                         self.assertFalse(canonical.exists())
                     else:
@@ -497,17 +484,14 @@ class StorageRecoveryTests(unittest.TestCase):
                                                   "claim": CLAIM, "source": "synthetic:tail",
                                                   "expected_revision": revision})
                             self.assertEqual(added["code"], "ok")
-                    canonical = path / "checkpoint.json"
-                    envelope = json.loads(canonical.read_bytes())
-                    state = json.loads(envelope["payload"])
+                    canonical = canonical_path(path)
+                    _, state = checkpoint(path)
                     self.assertEqual((state["revision"], state["retained_from"]), (3, 0))
                     if variant == "all":
                         state["events"] = []
                     else:
                         del state["events"][{"first": 0, "middle": 1, "last": 2}[variant]]
-                    envelope["payload"] = json.dumps(state, separators=(",", ":"))
-                    envelope["sha256"] = hashlib.sha256(envelope["payload"].encode("utf-8")).hexdigest()
-                    canonical.write_text(json.dumps(envelope), encoding="utf-8")
+                    write_state(path, state)
                     broken = canonical.read_bytes()
                     result = subprocess.run(
                         [*HOST_COMMAND, "serve", str(path), "--target", target],
@@ -627,15 +611,15 @@ class StorageRecoveryTests(unittest.TestCase):
                     old_instance = host.instance
                     issued = self.install(host, operations=1)
                     self.assertEqual(issued["code"], "ok")
-                    old_checkpoint, old_state = checkpoint(path)
-                    self.assertFalse(old_state["grants"][0]["revoked"])
+                    old_files, old_payload = capture_checkpoint(path)
+                    self.assertFalse(json.loads(old_payload)["grants"][0]["revoked"])
                     revoked = host.request({"op": "revoke", "caller": caller(), "grant_id": issued["grant_id"]})
                     self.assertEqual(revoked["code"], "ok")
                     self.assertTrue(checkpoint(path)[1]["grants"][0]["revoked"])
                 # Simulate operator restoration of a complete, checksummed older
-                # file. Latest evidence history cannot be proved in this threat
+                # generation. Latest evidence history cannot be proved in this threat
                 # model, but restored session authority must still be retired.
-                (path / "checkpoint.json").write_bytes(old_checkpoint)
+                restore_checkpoint(path, old_files)
                 with HostSession(path, target) as reopened:
                     self.assertNotEqual(reopened.instance, old_instance)
                     # ENI-0004: the restored grant is not merely marked

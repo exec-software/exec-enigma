@@ -72,6 +72,13 @@ def _canonical(value: object) -> bytes:
                       ensure_ascii=False, allow_nan=False).encode("utf-8")
 
 
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict:
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ShardError("corrupt")
+    return fields
+
+
 def split(payload: str, cap: int = SHARD_CAP) -> list[bytes]:
     """Split a payload into shard bodies of at most `cap` bytes each.
 
@@ -112,21 +119,22 @@ def parse_manifest(content: bytes) -> dict:
     shard is opened, so a foreign or damaged manifest never starts a read.
     """
     try:
-        envelope = json.loads(content.decode("utf-8"))
-    except (ValueError, UnicodeError) as error:
+        envelope = json.loads(content.decode("utf-8"), object_pairs_hook=_unique_fields)
+    except (ValueError, RecursionError) as error:
         raise ShardError("corrupt") from error
     if (not isinstance(envelope, dict)
             or set(envelope) != {"format", "payload", "sha256"}
             or envelope["format"] != MANIFEST_FORMAT
             or not isinstance(envelope["payload"], str)
-            or not isinstance(envelope["sha256"], str)):
+            or not isinstance(envelope["sha256"], str)
+            or not DIGEST.fullmatch(envelope["sha256"])):
         raise ShardError("corrupt")
     text = envelope["payload"]
-    if not secrets.compare_digest(envelope["sha256"], _digest(text.encode("utf-8"))):
-        raise ShardError("corrupt")
     try:
-        body = json.loads(text)
-    except ValueError as error:
+        if not secrets.compare_digest(envelope["sha256"], _digest(text.encode("utf-8"))):
+            raise ShardError("corrupt")
+        body = json.loads(text, object_pairs_hook=_unique_fields)
+    except (ValueError, RecursionError) as error:
         raise ShardError("corrupt") from error
     if (not isinstance(body, dict)
             or set(body) != {"payload_sha256", "payload_bytes", "cap", "shards"}
@@ -207,6 +215,7 @@ def _private_regular(descriptor: int) -> os.stat_result:
     current = os.fstat(descriptor)
     if (not _stat.S_ISREG(current.st_mode)
             or current.st_uid != os.geteuid()
+            or current.st_nlink != 1
             or _stat.S_IMODE(current.st_mode) != 0o600):
         raise ShardError("unsafe_file")
     return current
@@ -215,36 +224,35 @@ def _private_regular(descriptor: int) -> os.stat_result:
 class ShardStore:
     """Reads and writes one sharded payload inside an open directory.
 
-    Holds no lock and no session.  The normal-mode host wraps it with its
-    writer lock, generation and recovery; lite mode uses it directly.  Both get
-    byte-identical on-disk results, which is what makes the mode a deployment
-    choice rather than a format choice.
+    The caller owns the writer lock and the engine's generation and recovery.
     """
 
-    def __init__(self, directory: int, io: object, *, cap: int = SHARD_CAP):
+    def __init__(self, directory: int, io: object, *, cap: int = SHARD_CAP,
+                 max_payload_bytes: int = SHARD_CAP * MAX_SHARDS):
         self.directory = directory
         self.io = io
         self.cap = cap
+        self.max_payload_bytes = max_payload_bytes
         self.shards = -1
 
     def _open_shard_dir(self, *, create: bool) -> int:
-        if self.shards >= 0:
-            return self.shards
         try:
-            if create:
-                try:
-                    os.mkdir(SHARD_DIR, 0o700, dir_fd=self.directory)
-                    os.sync()
-                except FileExistsError:
-                    pass
-            self.shards = os.open(SHARD_DIR, os.O_RDONLY | os.O_DIRECTORY |
-                                  os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=self.directory)
+            if self.shards < 0:
+                if create:
+                    try:
+                        os.mkdir(SHARD_DIR, 0o700, dir_fd=self.directory)
+                    except FileExistsError:
+                        pass
+                self.shards = os.open(SHARD_DIR, os.O_RDONLY | os.O_DIRECTORY |
+                                      os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=self.directory)
+            current = os.fstat(self.shards)
+            visible = os.stat(SHARD_DIR, dir_fd=self.directory, follow_symlinks=False)
         except FileNotFoundError as error:
-            raise ShardError("absent") from error
+            raise ShardError("corrupt") from error
         except OSError as error:
             raise ShardError("storage_error") from error
-        current = os.fstat(self.shards)
-        if (current.st_uid != os.geteuid()
+        if (not os.path.samestat(current, visible)
+                or current.st_uid != os.geteuid()
                 or _stat.S_IMODE(current.st_mode) != 0o700):
             raise ShardError("unsafe_directory")
         return self.shards
@@ -257,7 +265,7 @@ class ShardStore:
             except OSError:
                 pass
 
-    def _read_file(self, name: str, limit: int, where: int) -> bytes:
+    def _read_file(self, name: str, limit: int, where: int, *, allow_absent: bool = False) -> bytes:
         descriptor = -1
         try:
             descriptor = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC |
@@ -274,7 +282,7 @@ class ShardStore:
                 chunks.append(chunk)
                 remaining -= len(chunk)
             content = b"".join(chunks)
-            after = os.fstat(descriptor)
+            after = _private_regular(descriptor)
             # The same read-then-recheck the checkpoint host uses: a file that
             # changed under us is reported corrupt rather than returned.
             if (len(content) != before.st_size
@@ -283,7 +291,7 @@ class ShardStore:
                 raise ShardError("corrupt")
             return content
         except FileNotFoundError as error:
-            raise ShardError("absent") from error
+            raise ShardError("absent" if allow_absent else "corrupt") from error
         except ShardError:
             raise
         except OSError as error:
@@ -325,12 +333,13 @@ class ShardStore:
 
     def load(self) -> str:
         """Read the full database back out of its shards."""
-        body = parse_manifest(self._read_file(MANIFEST, 1 << 20, self.directory))
+        body = parse_manifest(self._read_file(MANIFEST, 1 << 20, self.directory, allow_absent=True))
+        if body["payload_bytes"] > self.max_payload_bytes:
+            raise ShardError("corrupt")
         where = self._open_shard_dir(create=False)
-        cap = body["cap"]
 
-        def read_shard(digest: str, _length: int) -> bytes:
-            return self._read_file(shard_name(digest), cap, where)
+        def read_shard(digest: str, length: int) -> bytes:
+            return self._read_file(shard_name(digest), length, where)
 
         return reassemble(body, read_shard)
 
@@ -344,6 +353,8 @@ class ShardStore:
         still needs.
         """
         pieces, manifest = build_manifest(payload, self.cap)
+        if sum(map(len, pieces)) > self.max_payload_bytes:
+            raise ShardError("too_large")
         where = self._open_shard_dir(create=True)
 
         # Everything already on disk, not merely what the previous manifest
@@ -365,13 +376,22 @@ class ShardStore:
             name = shard_name(digest)
             written.append(digest)
             try:
-                existing = self._read_file(name, self.cap, where)
-                if secrets.compare_digest(_digest(existing), digest):
-                    continue        # already present, byte for byte: reuse it
-            except ShardError:
-                pass
-            self._write_file(name, piece, where)
+                existing = self._read_file(name, len(piece), where, allow_absent=True)
+            except ShardError as error:
+                if str(error) != "absent":
+                    raise
+                self._write_file(name, piece, where)
+            else:
+                if existing != piece:
+                    raise ShardError("corrupt")
 
+        # A verified orphan can be reused after an interrupted publication.
+        # Sync its directory entry before publishing the first reference to it.
+        self._open_shard_dir(create=False)
+        try:
+            self.io.sync(where)
+        except OSError as error:
+            raise ShardError("storage_error") from error
         self._write_file(MANIFEST, manifest, self.directory)   # the commit point
 
         for digest in previous - set(written):
@@ -386,7 +406,7 @@ class ShardStore:
 
     def census(self) -> dict:
         """What is on disk: shard count, bytes, orphans.  Reads nothing twice."""
-        body = parse_manifest(self._read_file(MANIFEST, 1 << 20, self.directory))
+        body = parse_manifest(self._read_file(MANIFEST, 1 << 20, self.directory, allow_absent=True))
         where = self._open_shard_dir(create=False)
         live = referenced(body)
         present = {name[:-len(SHARD_SUFFIX)] for name in os.listdir(where)

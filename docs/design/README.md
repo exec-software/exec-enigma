@@ -17,6 +17,8 @@ defines evidence behavior. [ENI-0002: Durable state and fail-closed recovery](EN
 defines the persistence host and restart contract.
 [ENI-0003: The Matrix durable host](ENI-0003-matrix-durable-host.md) decides how
 the Python placeholder host is retired.
+[ENI-0014: Sharded host recovery](ENI-0014-sharded-host-recovery.md) defines
+how both hosts open and publish sharded evidence checkpoints.
 [ENI-0004: Authority capacity across restarts](ENI-0004-authority-capacity.md)
 decides how retired grants are reclaimed without recycling an identifier.
 [ENI-0005: Evidence retention](ENI-0005-evidence-retention.md) gives the event

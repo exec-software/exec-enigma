@@ -1,0 +1,173 @@
+book enigma.sharded_checkpoint
+
+read everything from nil.std.core
+read everything from nil.std.nildata
+read read_regular_bytes, write_bytes_durable, is_private_regular_file, is_private_directory,
+    sync_directory, sha256_hex, delete from nil.std.io
+read bytes_of, text_of, load_versioned_payload, prepare_versioned_payload, publish_payload from enigma.durable_io
+read exact_object, field_text, field_number, field_value, lowercase_hex_digest from enigma.persistence
+read valid_utf8 from enigma.records.bytes
+
+sharded_format returns text begin paragraph
+    give "enigma.shards.v1"
+end paragraph
+
+public sharded_manifest_path receives directory as text returns text begin paragraph
+    give directory plus "/manifest.json"
+end paragraph
+
+shard_path receives directory as text, digest as text returns text begin paragraph
+    give directory plus "/shards/" plus digest plus ".shard"
+end paragraph
+
+public sharded_load begin record
+    field ok as boolean
+    field payload as text
+    field digests as array of text
+end record
+
+!!! The owner holds the writer lock. First validate the complete manifest
+!!! against the engine's own bound, then verify each private shard and the join.
+public load_sharded receives directory as text, maximum_bytes as number returns sharded_load begin paragraph
+    value failed is build sharded_load with ok being no, payload being "", digests being []
+    value loaded is load_versioned_payload with path being (sharded_manifest_path with directory being directory),
+        format_name being (sharded_format with nothing)
+    when not loaded.ok then give failed end when
+    value parsed is from_json with loaded.payload
+    when parsed.is_error with nothing then give failed end when
+    value root is parsed.unwrap with nothing
+    value keys as array of text is ["cap", "payload_bytes", "payload_sha256", "shards"]
+    when not (exact_object with node being root, keys being keys) then give failed end when
+    value cap is field_number with node being root, key being "cap"
+    value total_size is field_number with node being root, key being "payload_bytes"
+    value payload_digest is field_text with node being root, key being "payload_sha256"
+    when cap.is_error with nothing or total_size.is_error with nothing or payload_digest.is_error with nothing then
+        give failed
+    end when
+    value limit is cap.unwrap with nothing
+    value payload_size is total_size.unwrap with nothing
+    value digest is payload_digest.unwrap with nothing
+    when limit is less than 1 or payload_size is less than 1 or payload_size is greater than maximum_bytes or
+        not (lowercase_hex_digest with digest being digest) then
+        give failed
+    end when
+    value rows is field_value with node being root, key being "shards"
+    value row_kind is kind with rows
+    when row_kind.is_error with nothing or (row_kind.unwrap with nothing) does not equal "array" then give failed end when
+    value counted is size with rows
+    when counted.is_error with nothing then give failed end when
+    value count is counted.unwrap with nothing
+    when count is less than 1 or count is greater than 1024 then give failed end when
+
+    value entry_keys as array of text is ["bytes", "sha256"]
+    variable sizes as array of number is []
+    variable digests as array of text is []
+    variable remaining as number is payload_size
+    repeat for index from 0 to count
+        value found is array_get with rows, index
+        when found.is_error with nothing then give failed end when
+        value optional is found.unwrap with nothing
+        when optional.is_none with nothing then give failed end when
+        value row is optional.unwrap with nothing
+        when not (exact_object with node being row, keys being entry_keys) then give failed end when
+        value row_size is field_number with node being row, key being "bytes"
+        value row_digest is field_text with node being row, key being "sha256"
+        when row_size.is_error with nothing or row_digest.is_error with nothing then give failed end when
+        value amount is row_size.unwrap with nothing
+        value name is row_digest.unwrap with nothing
+        when amount is less than 0 or amount is greater than limit or amount is greater than remaining or
+            not (lowercase_hex_digest with digest being name) then
+            give failed
+        end when
+        set remaining to remaining minus amount
+        append amount to sizes
+        append name to digests
+    end repeat
+    when remaining does not equal 0 then give failed end when
+    value private_directory is is_private_directory with path being directory plus "/shards"
+    when private_directory.is_error with nothing or not (private_directory.unwrap with nothing) then give failed end when
+
+    variable assembled as array of override byte is []
+    repeat for index from 0 to count
+        value name is digests at index
+        value path is shard_path with directory being directory, digest being name
+        value private is is_private_regular_file with path being path
+        when private.is_error with nothing or not (private.unwrap with nothing) then give failed end when
+        value read_back is read_regular_bytes with path being path, maximum_bytes being sizes at index
+        when read_back.is_error with nothing then give failed end when
+        value octets is read_back.unwrap with nothing
+        when (the length of octets) does not equal (sizes at index) then give failed end when
+        value observed is sha256_hex with data being octets
+        when observed.is_error with nothing or (observed.unwrap with nothing) does not equal name then give failed end when
+        repeat for each octet in octets
+            when (octet becomes number) equals 0 then give failed end when
+            append octet to assembled
+        end repeat
+    end repeat
+    value observed is sha256_hex with data being assembled
+    when observed.is_error with nothing or (observed.unwrap with nothing) does not equal digest or
+        not (valid_utf8 with content being assembled) then
+        give failed
+    end when
+    value payload is text_of with octets being assembled
+    when (the length of payload) does not equal payload_size then give failed end when
+    give build sharded_load with ok being yes, payload being payload, digests being digests
+end paragraph
+
+ensure_shard receives path as text, octets as array of override byte, digest as text returns boolean begin paragraph
+    value private is is_private_regular_file with path being path
+    when private.is_error with nothing then
+        value written is write_bytes_durable with path being path, content being octets, replace being no
+        when written.is_error with nothing or not (written.unwrap with nothing) then give no end when
+        value published is is_private_regular_file with path being path
+        give not (published.is_error with nothing) and (published.unwrap with nothing)
+    end when
+    when not (private.unwrap with nothing) then give no end when
+    value expected_size is the length of octets
+    value existing is read_regular_bytes with path being path, maximum_bytes being expected_size
+    when existing.is_error with nothing then give no end when
+    value contents is existing.unwrap with nothing
+    when (the length of contents) does not equal expected_size then give no end when
+    value observed is sha256_hex with data being contents
+    give not (observed.is_error with nothing) and (observed.unwrap with nothing) equals digest
+end paragraph
+
+!!! A Matrix evidence checkpoint fits in one shard at the Python default cap.
+!!! Both hosts may open manifests with many shards, so the previous generation
+!!! can have several files to reclaim after the new manifest is durable.
+public publish_sharded receives directory as text, payload as text, previous as array of text returns text begin paragraph
+    value size is the length of payload
+    when size is less than 1 or size is greater than 1048576 then give "" end when
+    value checked_directory is is_private_directory with path being directory plus "/shards"
+    when checked_directory.is_error with nothing or not (checked_directory.unwrap with nothing) then give "" end when
+    value octets is bytes_of with content being payload
+    value computed is sha256_hex with data being octets
+    when computed.is_error with nothing then give "" end when
+    value digest is computed.unwrap with nothing
+    when not (lowercase_hex_digest with digest being digest) then give "" end when
+    value body is "{" plus (formatted "{quote}cap{quote}:10000000,{quote}payload_bytes{quote}:{size},") plus
+        (formatted "{quote}payload_sha256{quote}:{quote}{digest}{quote},{quote}shards{quote}:[") plus
+        "{" plus (formatted "{quote}bytes{quote}:{size},{quote}sha256{quote}:{quote}{digest}{quote}") plus "}]}"
+    value manifest is prepare_versioned_payload with payload being body, format_name being (sharded_format with nothing)
+    when manifest.code does not equal "ok" then give "" end when
+
+    value path is shard_path with directory being directory, digest being digest
+    when not (ensure_shard with path being path, octets being octets, digest being digest) then give "" end when
+    value synced is sync_directory with path being directory plus "/shards"
+    when synced.is_error with nothing or not (synced.unwrap with nothing) then give "" end when
+    when (publish_payload with path being (sharded_manifest_path with directory being directory),
+        prepared being manifest, replace being yes) does not equal "ok" then give "" end when
+
+    !!! Cleanup is best effort after the commit. Never unlink the new shard.
+    repeat for each old_digest in previous
+        when old_digest does not equal digest and (lowercase_hex_digest with digest being old_digest) then
+            value old_path is shard_path with directory being directory, digest being old_digest
+            value old_private is is_private_regular_file with path being old_path
+            when not (old_private.is_error with nothing) and (old_private.unwrap with nothing) then
+                evaluate delete with path being old_path
+            end when
+        end when
+    end repeat
+    evaluate sync_directory with path being directory plus "/shards"
+    give digest
+end paragraph

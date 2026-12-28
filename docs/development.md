@@ -57,30 +57,23 @@ CI remain follow-up work.
 
 ## Daily commands
 
-From the Enigma project directory:
+From the Enigma project directory, provision the pinned Djinn kit once and use
+Djinn for builds and the standard test run:
 
 ```sh
-./scripts/nil.sh describe
-./scripts/nil.sh check
-./scripts/nil.sh build --target all
-./scripts/nil.sh run --target native -- --version
-./scripts/nil.sh run -- --demo
-./scripts/nil.sh run -- --surface
-./scripts/build-storage.sh --target all
-./scripts/test.sh
-./scripts/test-durable-client.sh
-./scripts/test-capacity.sh
+sh scripts/djinn.sh setup
+sh scripts/djinn.sh check
+sh scripts/djinn.sh build
+sh scripts/djinn.sh test
 ```
 
-The wrapper resolves the project independently of the invocation directory and
-sets `NIL_STRICT_BOUNDS=1`, including for tests. This is required because unchecked
-array access would undermine storage correctness as the engine develops. The
-environment setting is a runtime check, not a database security boundary.
+The [Djinn guide](djinn.md) lists the outputs and source packaging workflow.
+The build and test recipes use `NIL_STRICT_BOUNDS=1`. Use that setting when
+invoking a generated executable or the interpreter directly.
 
-`scripts/test.sh` checks the engine, companion, and storage-worker projects,
-runs Matrix tests, builds the requested execution targets, checks the CLI and
-package examples, and exercises Python filesystem faults and process recovery.
-Its default is both VM and native; `--target vm` or `--target native` selects one.
+`scripts/test.sh` remains available for a core VM-only or native-only run
+with `--target vm` or `--target native`. `scripts/nil.sh` runs individual
+NIL project actions during development.
 
 `scripts/test-durable-client.sh` checks the importable durable package and its
 application example, then uses an external filesystem/process oracle to verify
@@ -108,7 +101,7 @@ publication, and file and directory sync. Build the Matrix worker before
 starting the host.
 
 ```sh
-./scripts/build-storage.sh --target vm
+sh scripts/djinn.sh build
 mkdir -p data
 python3 scripts/store.py init data/example --scope work
 python3 scripts/store.py serve data/example
@@ -153,10 +146,9 @@ against a real Enigma revoked-grant payload using a matching development SDK:
 NIL_SDK=/absolute/path/to/matching/development-sdk ./scripts/test-nil-io.sh
 ```
 
-The existing host remains the qualified persistence path. A Matrix host now
-exists under [`host/`](../host/README.md) and satisfies the same black-box
-session contract on the VM and native routes, with either host able to serve a
-database the other created:
+The Matrix host under [`host/`](../host/README.md) and the Python host share
+the evidence session contract. Djinn test runs their recovery and interop
+scenarios. For focused host checks:
 
 ```sh
 NIL_SDK=/absolute/path/to/matching/development-sdk ./scripts/test-matrix-host.sh
@@ -168,16 +160,10 @@ acknowledged, an unsafe or multiply-linked checkpoint is refused, a rewritten
 payload fails its digest, and an oversized request ends a session rather than
 being truncated into a different one.
 
-`scripts/store.py` stays the default path while the Matrix host's NIL-0028
-through NIL-0030 and native `random.hex` dependencies await release-SDK
-qualification. Native discovery also needs the newer compiler pinned above;
-current validation uses a matching complete development SDK. Host cutover stays
-separate from this query change. Short
-writes, a crash at a chosen commit phase, forged worker replies, and the
-host's response to an uncertain publication still need a seam inside a host
-and are not claimed. See [ENI-0003](design/ENI-0003-matrix-durable-host.md). Preserve
-database policy in Enigma; only general mechanisms belong in the framework
-standard library.
+The [storage decision](design/ENI-0014-sharded-host-recovery.md) explains
+how the hosts share sharded stores and when the Python host converts a
+single-file checkpoint. Keep database policy in Enigma and put general
+mechanisms in the framework standard library.
 
 Use `book enigma.<area>` with files under `src/enigma/` and `.matrix` extensions.
 Prefer explicit imports and named call arguments. Put `begin test` declarations

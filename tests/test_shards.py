@@ -9,11 +9,14 @@ properties being claimed are about rename, fsync and crash order.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import shutil
 import sys
 import tempfile
+import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
@@ -46,6 +49,36 @@ def raises(name: str, code: str, action) -> None:
 def opened(path: Path):
     descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     return descriptor, shards.ShardStore(descriptor, PosixIO(), cap=64)
+
+
+class ShardManifestTests(unittest.TestCase):
+    def test_malformed_manifest_errors_are_normalized(self):
+        _, manifest = shards.build_manifest("payload")
+        envelope = json.loads(manifest)
+        repeated_format = manifest.replace(b'"format":', b'"format":"enigma.shards.v1","format":', 1)
+        malformed = (
+            json.dumps({**envelope, "sha256": "é"}).encode(),
+            json.dumps({**envelope, "payload": "\ud800"}).encode(),
+            repeated_format,
+        )
+        for raw in malformed:
+            with self.subTest(raw=raw), self.assertRaisesRegex(shards.ShardError, "^corrupt$"):
+                shards.parse_manifest(raw)
+
+    def test_manifest_byte_limit_is_checked_before_opening_shards(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary)
+            descriptor, store = opened(path)
+            try:
+                store.commit("x" * 129)
+                store.max_payload_bytes = 128
+                with mock.patch.object(store, "_open_shard_dir") as open_shards:
+                    with self.assertRaisesRegex(shards.ShardError, "^corrupt$"):
+                        store.load()
+                    open_shards.assert_not_called()
+            finally:
+                store.close()
+                os.close(descriptor)
 
 
 def main() -> int:
