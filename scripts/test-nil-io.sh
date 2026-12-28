@@ -30,15 +30,13 @@ for route in "${routes[@]}"; do
     "${command[@]}" "$temporary/$route" > "$temporary/stdout"
     [[ "$(< "$temporary/stdout")" == "nil-io-checkpoint-ok" ]]
     python3 -I - "$temporary/$route" "$enigma_project_root" <<'PY'
-import fcntl, hashlib, importlib.util, json, os, stat, sys
+import fcntl, hashlib, json, os, stat, sys
 from pathlib import Path
 root = Path(sys.argv[1])
 # The real Python host, so the comparison is against its encoder rather than a
 # restatement of it here.
-spec = importlib.util.spec_from_file_location(
-    "enigma_store_host", Path(sys.argv[2]) / "scripts" / "store.py")
-host = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(host)
+sys.path.insert(0, str(Path(sys.argv[2]) / "scripts"))
+import store as host
 assert {p.name for p in root.iterdir()} == {
     'snapshot.json', 'writer.lock', 'payload.sha256', 'checkpoint.envelope', 'store'}
 payload = (root / 'snapshot.json').read_bytes()
@@ -61,9 +59,8 @@ assert published.read_bytes() == payload
 # byte-identical envelopes the precondition for porting the host.
 assert (root / 'payload.sha256').read_bytes().decode('ascii') == \
     hashlib.sha256(payload).hexdigest()
-# ENI-0003 phase B: the envelope Matrix built over real Enigma state must be
-# the exact bytes this host would write for the same payload, so either host
-# can read a directory the other wrote.
+# ENI-0003 phase B: the Matrix envelope over real Enigma state must match the
+# Python encoding for the legacy single-file checkpoint.
 expected = host._json_bytes({
     'format': host.FORMAT, 'payload': payload.decode('utf-8'),
     'sha256': hashlib.sha256(payload).hexdigest()})

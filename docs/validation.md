@@ -1,5 +1,25 @@
 # Development validation
 
+## NIL repository layout — 2026-12-28
+
+NIL master at `76668871` pins 21 source units under their existing paths.
+The SDK checks used a Linux x86-64 development build from the
+[NIL 1.0.0 tag](https://github.com/exec-software/exec-nilf/releases/tag/v1.0.0)
+at `bb732ec0`, which predates that split.
+
+- `./scripts/nil.sh check` and `./scripts/nil.sh build --target all` passed
+  with the SDK discovered at `../exec-nilf/sdk`. The Python VM host created
+  and reopened a disposable store using the same implicit lookup.
+- `./scripts/test-nil-io.sh` passed on VM and native with both the 1.0.0 build
+  and the existing Enigma SDK from `dbb4379`.
+- The focused Python SDK discovery test passed with both sibling names present
+  and with the renamed interpreter made non-executable.
+
+The broader host checks still include fixtures for the legacy single-file
+checkpoint. On Enigma master at `685a94d`, the older tests fail against the
+Python host's sharded publication. A separate VM check also confirmed that the
+Matrix host refuses a Python-created sharded store.
+
 ## Enigma Lite — 2026-11-26
 
 `./scripts/test-lite.sh` builds the settings example and a separate

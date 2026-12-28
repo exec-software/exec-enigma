@@ -11,10 +11,15 @@ The upstream Linux prerequisites include a C++17 compiler, CMake 3.21 or newer,
 Python 3.12 or newer, LLVM development packages, and Pandoc. Follow upstream for
 the current dependency details and other platforms.
 
+The framework repository is now `exec-software/exec-nilf`. Its current source
+tree pins separately versioned units under their original paths. Enigma
+consumes the assembled SDK, with tools directly under `sdk/`.
+[NIL source layout](https://github.com/exec-software/exec-nilf/pull/104)
+
 Durable application sessions require NIL's runtime lock-ownership query from
 [`dbb4379`](https://github.com/exec-software/exec-nilf/commit/dbb4379946f6800a79e485dcd890e8f5b0902b31).
 That revision also includes discovery's optional-text field fix from
-`ebc4eb5`. These changes are proposed in
+`ebc4eb5`. These changes were merged through
 [NIL PR #42](https://github.com/exec-software/exec-nilf/pull/42).
 Earlier compilers can run the pattern on the VM but reject its optional text
 fields during native compilation. The version string alone does not identify
@@ -23,8 +28,8 @@ this fix; select a matching complete development SDK.
 For example, build the pinned public source beside this project:
 
 ```sh
-git clone https://github.com/exec-software/exec-nilf.git ../exec-nil-framework
-cd ../exec-nil-framework
+git clone https://github.com/exec-software/exec-nilf.git ../exec-nilf
+cd ../exec-nilf
 git checkout dbb4379946f6800a79e485dcd890e8f5b0902b31
 CMAKE_BUILD_PARALLEL_LEVEL=4 CTEST_PARALLEL_LEVEL=4 ./scripts/build-sdk.sh
 ```
@@ -32,12 +37,14 @@ CMAKE_BUILD_PARALLEL_LEVEL=4 CTEST_PARALLEL_LEVEL=4 ./scripts/build-sdk.sh
 The framework's build runs its tests and writes `sdk/`. It expects a clean
 checkout. Enigma does not download dependencies or build the framework implicitly.
 
-SDK discovery in `scripts/nil.sh` uses this order:
+The Bash build scripts and Python VM storage host search for the SDK in this order:
 
 1. Explicit `NIL_SDK`, which must name a complete SDK directory.
 2. The ignored project-local `.sdk` directory or symlink.
-3. The sibling `../exec-nil-framework/sdk`.
-4. The directory containing `nilbuild` found on `PATH`.
+3. The sibling `../exec-nilf/sdk`.
+4. The legacy sibling `../exec-nil-framework/sdk`.
+5. The directory containing `nilbuild` for the build scripts or
+   `nilinterpreter` for the Python host, found on `PATH`.
 
 Tools reside directly in the SDK directory. If a PATH entry is a launcher or a
 symlink outside that directory, set `NIL_SDK` explicitly.
@@ -45,8 +52,8 @@ symlink outside that directory, set `NIL_SDK` explicitly.
 The original seed used an SDK reporting `1.0.0-rc.1` from a dirty tree; that
 version string was not a reproducible dependency pin. Current development uses
 the clean source revision above. See [the validation record](validation.md) for
-commands, results, and qualification limits. Release-SDK qualification and hosted
-CI remain follow-up work; no prebuilt release is assumed.
+the NIL 1.0.0 checks and their scope. Full release-SDK qualification and hosted
+CI remain follow-up work.
 
 ## Daily commands
 
@@ -96,11 +103,9 @@ effects of failures before and during manifest publication. Select
 
 ## Durable host
 
-The installed SDK's atomic file publication lacks a parent-directory sync
-barrier and file locking; its ordinary stream flush is not an `fsync`. The
-POSIX-only `scripts/store.py` supplies those operations without changing the NIL
-framework. Python 3 is required for this path. It invokes the separately built
-Matrix worker and does not build it implicitly.
+The POSIX-only `scripts/store.py` uses Python 3 for file locking, atomic
+publication, and file and directory sync. Build the Matrix worker before
+starting the host.
 
 ```sh
 ./scripts/build-storage.sh --target vm

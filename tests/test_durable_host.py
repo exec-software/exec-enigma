@@ -12,12 +12,14 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("enigma_store_host", ROOT / "scripts" / "store.py")
 host = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(host)
+with mock.patch.object(sys, "path", [str(ROOT / "scripts"), *sys.path]):
+    SPEC.loader.exec_module(host)
 
 
 class FakeWorker:
@@ -99,6 +101,21 @@ class DurableHostTests(unittest.TestCase):
 
     def read_envelope(self):
         return json.loads((self.path / host.CHECKPOINT).read_bytes())
+
+    def test_vm_worker_prefers_renamed_nil_sdk_sibling(self):
+        root = Path(self.temporary.name) / "exec-enigma"
+        worker = root / "build" / "storage" / "enigma-storage-worker.nil"
+        worker.parent.mkdir(parents=True)
+        worker.touch()
+        current = root.parent / "exec-nilf" / "sdk" / "nilinterpreter"
+        legacy = root.parent / "exec-nil-framework" / "sdk" / "nilinterpreter"
+        for interpreter in (current, legacy):
+            interpreter.parent.mkdir(parents=True)
+            interpreter.touch(mode=0o700)
+        with mock.patch.object(host, "ROOT", root), mock.patch.dict(os.environ, {"PATH": ""}, clear=True):
+            self.assertEqual(host._worker_command("vm"), [str(current), str(worker)])
+            current.chmod(0o600)
+            self.assertEqual(host._worker_command("vm"), [str(legacy), str(worker)])
 
     def test_initialization_uses_private_files_and_syncs_before_acknowledgement(self):
         boundary = FaultIO(short_writes=True)

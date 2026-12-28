@@ -424,8 +424,14 @@ def _worker_command(target: str) -> list[str]:
     if configured:
         sdk = Path(configured)
     else:
-        candidates = [ROOT / ".sdk", ROOT.parent / "exec-nil-framework" / "sdk"]
-        sdk = next((item for item in candidates if (item / "nilinterpreter").is_file()), None)
+        candidates = [
+            ROOT / ".sdk",
+            ROOT.parent / "exec-nilf" / "sdk",
+            ROOT.parent / "exec-nil-framework" / "sdk",
+        ]
+        sdk = next((item for item in candidates
+                    if (item / "nilinterpreter").is_file()
+                    and os.access(item / "nilinterpreter", os.X_OK)), None)
         if sdk is None:
             executable = shutil.which("nilinterpreter")
             if executable is None:

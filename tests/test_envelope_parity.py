@@ -16,13 +16,16 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import sys
 import unittest
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("enigma_store_host", ROOT / "scripts" / "store.py")
 host = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(host)
+with mock.patch.object(sys, "path", [str(ROOT / "scripts"), *sys.path]):
+    SPEC.loader.exec_module(host)
 
 # Golden vectors. The Matrix suite asserts byte-for-byte equality with these.
 SIMPLE_PAYLOAD = '{"schema":"enigma.state.v1"}'

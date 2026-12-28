@@ -15,11 +15,13 @@ Use the Execute project driver and an explicit selection in
 Include the fixtures that the bundled validation scripts load and the guides
 that document those scripts and the storage contracts.
 Verify the external kit revision before invoking it.
-Use the shorter GitHub repository addresses for NIL. Retain the existing SDK
-revisions and local checkout paths.
+Use the canonical GitHub repository address for NIL and retain the existing
+SDK revisions.
 
 Keep `NIL_SDK` and the local `.sdk` first in discovery. Prefer an adjacent
-`exec-nilf/sdk` over its legacy checkout name when both are installed.
+`exec-nilf/sdk` over its legacy checkout name when both are installed. Use that
+order for both the Bash build scripts and the Python VM storage host so a
+renamed sibling checkout works for building and reopening a store.
 
 ## Tradeoffs
 
@@ -35,3 +37,11 @@ confirm that changing a selected file without staging it fails packaging.
 
 Extract the archive and run `./scripts/test-records.sh` with a compatible NIL
 SDK to verify that it contains the required validation fixtures.
+
+Run the Python host's SDK-discovery test with only the renamed and legacy
+sibling candidates available. The host must select the renamed sibling first
+and fall back to the legacy one if the renamed interpreter is unusable.
+
+```sh
+python3 -m unittest discover -s tests -p test_durable_host.py -k prefers_renamed
+```

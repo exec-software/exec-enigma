@@ -20,10 +20,10 @@ an update based on a stale copy.
 Use Bash and a complete NIL SDK. The [SDK setup guide](docs/development.md#get-the-sdk)
 identifies the compiler and runtime revision required by the durable session
 APIs. Set `NIL_SDK` to the directory containing `nilbuild` and `nilcompiler`,
-or put the SDK at `../exec-nil-framework/sdk`.
+or put the SDK at `../exec-nilf/sdk`.
 
 ```sh
-export NIL_SDK=/path/to/exec-nil-framework/sdk
+export NIL_SDK=/path/to/exec-nilf/sdk
 ./scripts/nil.sh check
 ./scripts/nil.sh run -- --demo
 ```

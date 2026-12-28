@@ -143,7 +143,7 @@ owner, fresh caller context per operation, and typed confirmation/failure replie
 From the repository root, select a complete NIL SDK:
 
 ```sh
-export NIL_SDK=/absolute/path/to/exec-nil-framework/sdk
+export NIL_SDK=/absolute/path/to/exec-nilf/sdk
 export NIL_STRICT_BOUNDS=1
 "$NIL_SDK/nilbuild" run --project ext/enigma-client/nil.project.nildata --sdk "$NIL_SDK"
 "$NIL_SDK/nilbuild" test --project ext/enigma-client/nil.project.nildata --sdk "$NIL_SDK" --target all
