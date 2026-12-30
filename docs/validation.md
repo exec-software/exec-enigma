@@ -1,5 +1,18 @@
 # Development validation
 
+## Native task-bound request and reply — 2026-12-29
+
+Anomalous `d6e18ae` and native-client `464b719` passed
+`./djinn run -- native-rpc-smoke` in QEMU at 96 MiB and 320 MiB.
+The tasks exchanged exact eight-byte binary packets on a fixed pair
+using a kernel-issued correlation. Both boots verified wrong-role,
+wrong-correlation, insufficient-capacity and checked-copy refusals.
+In the retirement case the requester left a queued packet. The kernel
+closed the route before scheduling the service. The service received
+closure for both attempted operations and its destination stayed intact.
+The controller cleared both channel buffers and restored task resources.
+[Anomalous request/reply proof](https://github.com/exec-software/exec-anomalous/pull/70)
+
 ## Native Matrix and Ny admission — 2026-12-29
 
 Anomalous `490263b` and the loader at `943451f` ran a sealed profile-2
