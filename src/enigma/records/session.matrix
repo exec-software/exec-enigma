@@ -1,13 +1,12 @@
 book enigma.records.session
 
-read create_private_directory, is_private_directory, is_private_regular_file, acquire_file_lock,
-    release_file_lock, file_lock_is_held, sync_directory, read_regular_bytes, write_bytes_durable, sha256_hex from nil.std.io
+read sha256_hex from nil.std.io
 read random_hex from nil.std.security
 read access_context from enigma.authority
 read everything from nil.std.core.result
 read everything from nil.std.core.option
-read envelope_text from enigma.persistence
-read pin_directory, parent_directory, prepare_payload, publish_payload, load_payload from enigma.durable_io
+read envelope_text, envelope_format from enigma.persistence
+read pin_directory, prepare_payload, check_envelope_bytes from enigma.durable_io
 read valid_utf8, valid_key from enigma.records.bytes
 read record_manifest, manifest_load, new_record_manifest, valid_record_scope, encode_record_manifest, decode_record_manifest from enigma.records.manifest
 read record_index_entry, record_key_batch, open_record_key_batch, stage_record_put,
@@ -15,6 +14,8 @@ read record_index_entry, record_key_batch, open_record_key_batch, stage_record_p
     record_list_bytes_limit, record_sequence_limit from enigma.records.index
 read record_access_limits, record_grant_receipt from enigma.records.authority
 read record_conditions, empty_record_conditions, check_record_conditions from enigma.records.conditions
+read open_record_files, close_record_files, record_file_lock_state, record_objects_private,
+    read_record_manifest_bytes, read_record_body_bytes, stage_record_body, publish_record_manifest from enigma.records.file_storage
 
 !!! Per-owner limits describe admission and do not change the store format.
 public record_bounds begin record
@@ -152,18 +153,6 @@ grant_reply receives effect as record_effect, grant_id as number returns record_
         receipt being receipt, failure being (failure_of with effect being effect)
 end paragraph
 
-manifest_path receives directory as text returns text begin paragraph
-    give directory plus "/manifest.json"
-end paragraph
-
-objects_path receives directory as text returns text begin paragraph
-    give directory plus "/objects"
-end paragraph
-
-body_path receives directory as text, body_id as text returns text begin paragraph
-    give (objects_path with directory being directory) plus "/" plus body_id
-end paragraph
-
 body_read begin record
     field ok as boolean
     field content as array of override byte
@@ -172,21 +161,12 @@ end record
 read_body receives directory as text, entry as record_index_entry returns body_read begin paragraph
     value empty as array of override byte is []
     value failed is build body_read with ok being no, content being empty
-    value directory_checked is is_private_directory with path being (objects_path with directory being directory)
-    when directory_checked.is_error with nothing or not (directory_checked.unwrap with nothing) then
-        give failed
-    end when
-    value path is body_path with directory being directory, body_id being entry.body_id
-    value inspected is is_private_regular_file with path being path
-    when inspected.is_error with nothing or not (inspected.unwrap with nothing) then
-        give failed
-    end when
     !!! The exact size also bounds the read. NIL requires a positive read bound.
     variable bound as number is entry.byte_length
     when bound equals 0 then set bound to 1 end when
-    value loaded is read_regular_bytes with path being path, maximum_bytes being bound
-    when loaded.is_error with nothing then give failed end when
-    value content is loaded.unwrap with nothing
+    value loaded is read_record_body_bytes with directory being directory, body_id being entry.body_id, maximum_bytes being bound
+    when not loaded.ok then give failed end when
+    value content is loaded.content
     when (the length of content) does not equal entry.byte_length then give failed end when
     value digest is sha256_hex with data being content
     when digest.is_error with nothing or (digest.unwrap with nothing) does not equal entry.digest then
@@ -242,12 +222,9 @@ public record_owner begin class
     check_lock returns text begin paragraph
         when my poisoned then give "poisoned" end when
         when not my active then give "closed" end when
-        value held is file_lock_is_held with token being my.lock_token
-        when held.is_error with nothing then
-            give (my poison with code being "lock_error", uncertain being no).code
-        end when
-        when not (held.unwrap with nothing) then
-            give (my poison with code being "lock_lost", uncertain being no).code
+        value checked is record_file_lock_state with token being my.lock_token
+        when checked does not equal "ok" then
+            give (my poison with code being checked, uncertain being no).code
         end when
         give "ok"
     end paragraph
@@ -274,12 +251,7 @@ public record_owner begin class
         set my payload to ""
         value token is my.lock_token
         set my lock_token to 0
-        when token is at most 0 then give "closed" end when
-        value held is file_lock_is_held with token being token
-        when held.is_error with nothing or not (held.unwrap with nothing) then give "lock_error" end when
-        value released is release_file_lock with token being token
-        when released.is_error with nothing or not (released.unwrap with nothing) then give "lock_error" end when
-        give "closed"
+        give close_record_files with token being token
     end paragraph
 
     checkout receives instance as text returns manifest_load begin paragraph
@@ -308,8 +280,7 @@ public record_owner begin class
     end paragraph
 
     publish receives state as record_manifest, candidate as candidate_manifest, code as text returns record_effect begin paragraph
-        when (publish_payload with path being (manifest_path with directory being my.directory),
-            prepared being candidate.envelope, replace being yes) does not equal "ok" then
+        when not (publish_record_manifest with directory being my.directory, prepared being candidate.envelope, replace being yes) then
             give my poison with code being "storage_error", uncertain being yes
         end when
         evaluate my adopt with state being state, payload being candidate.payload
@@ -502,18 +473,8 @@ public record_owner begin class
         when candidate.code does not equal "ok" then
             give put_reply with effect being (my poison with code being "storage_error", uncertain being no), version being 0, byte_length being 0
         end when
-        value directory_checked is is_private_directory with path being (objects_path with directory being my.directory)
-        when directory_checked.is_error with nothing or not (directory_checked.unwrap with nothing) then
-            give put_reply with effect being (my poison with code being "storage_error", uncertain being no), version being 0, byte_length being 0
-        end when
-        value path is body_path with directory being my.directory, body_id being body_id
-        value written is write_bytes_durable with path being path, content being content, replace being no
-        when written.is_error with nothing or not (written.unwrap with nothing) then
+        when not (stage_record_body with directory being my.directory, body_id being body_id, content being content) then
             !!! A body may have been published, but the manifest is untouched.
-            give put_reply with effect being (my poison with code being "storage_error", uncertain being no), version being 0, byte_length being 0
-        end when
-        value private is is_private_regular_file with path being path
-        when private.is_error with nothing or not (private.unwrap with nothing) then
             give put_reply with effect being (my poison with code being "storage_error", uncertain being no), version being 0, byte_length being 0
         end when
         give put_reply with effect being (my publish with state being state, candidate being candidate, code being "ok"),
@@ -588,24 +549,10 @@ public create_bounded_record_database receives directory as text, scope as text,
     when selected equals "" or not (valid_record_scope with scope being scope) or not (valid_record_bounds with bounds being bounds) then
         give failed_open with owner being owner, code being "invalid", uncertain being no
     end when
-    value created is create_private_directory with path being selected
-    when created.is_error with nothing or not (created.unwrap with nothing) then
-        give failed_open with owner being owner, code being "create_error", uncertain being no
-    end when
-    value private is is_private_directory with path being selected
-    when private.is_error with nothing or not (private.unwrap with nothing) then
-        give failed_open with owner being owner, code being "unsafe_directory", uncertain being no
-    end when
-    value locked is acquire_file_lock with path being (selected plus "/.lock"), create being yes
-    when locked.is_error with nothing then give failed_open with owner being owner, code being "lock_error", uncertain being no end when
-    set owner.lock_token to locked.unwrap with nothing
-    value objects is create_private_directory with path being (objects_path with directory being selected)
-    when objects.is_error with nothing or not (objects.unwrap with nothing) then
-        give failed_open with owner being owner, code being "storage_error", uncertain being no
-    end when
-    value objects_private is is_private_directory with path being (objects_path with directory being selected)
-    when objects_private.is_error with nothing or not (objects_private.unwrap with nothing) then
-        give failed_open with owner being owner, code being "unsafe_directory", uncertain being no
+    value opened is open_record_files with directory being selected, create being yes
+    set owner.lock_token to opened.lock_token
+    when opened.code does not equal "ok" then
+        give failed_open with owner being owner, code being opened.code, uncertain being no
     end when
     value database_id is random_hex with byte_count being 16
     value incarnation is random_hex with byte_count being 16
@@ -615,11 +562,7 @@ public create_bounded_record_database receives directory as text, scope as text,
     value state is new_record_manifest with database_id being (database_id.unwrap with nothing), incarnation being (incarnation.unwrap with nothing), scope being scope
     value candidate is prepare_manifest with state being state
     when candidate.code does not equal "ok" then give failed_open with owner being owner, code being candidate.code, uncertain being no end when
-    when (publish_payload with path being (manifest_path with directory being selected), prepared being candidate.envelope, replace being no) does not equal "ok" then
-        give failed_open with owner being owner, code being "storage_error", uncertain being yes
-    end when
-    value synced is sync_directory with path being (parent_directory with path being selected)
-    when synced.is_error with nothing or not (synced.unwrap with nothing) then
+    when not (publish_record_manifest with directory being selected, prepared being candidate.envelope, replace being no) then
         give failed_open with owner being owner, code being "storage_error", uncertain being yes
     end when
     give activate with owner being owner, state being state, payload being candidate.payload, code being "created"
@@ -643,14 +586,14 @@ open_existing_records receives directory as text, expected_scope as text, scoped
         not (valid_record_bounds with bounds being bounds) or (scoped and not (valid_record_scope with scope being expected_scope)) then
         give failed_open with owner being owner, code being "invalid", uncertain being no
     end when
-    value private is is_private_directory with path being selected
-    when private.is_error with nothing or not (private.unwrap with nothing) then
-        give failed_open with owner being owner, code being "unsafe_directory", uncertain being no
+    value opened is open_record_files with directory being selected, create being no
+    set owner.lock_token to opened.lock_token
+    when opened.code does not equal "ok" then
+        give failed_open with owner being owner, code being opened.code, uncertain being no
     end when
-    value locked is acquire_file_lock with path being (selected plus "/.lock"), create being no
-    when locked.is_error with nothing then give failed_open with owner being owner, code being "lock_error", uncertain being no end when
-    set owner.lock_token to locked.unwrap with nothing
-    value loaded is load_payload with path being (manifest_path with directory being selected)
+    value raw is read_record_manifest_bytes with directory being selected
+    when not raw.ok then give failed_open with owner being owner, code being "corrupt", uncertain being no end when
+    value loaded is check_envelope_bytes with octets being raw.content, format_name being (envelope_format with nothing)
     when not loaded.ok then give failed_open with owner being owner, code being "corrupt", uncertain being no end when
     value decoded is decode_record_manifest with payload being loaded.payload
     when decoded.code does not equal "ok" then give failed_open with owner being owner, code being decoded.code, uncertain being no end when
@@ -671,8 +614,7 @@ open_existing_records receives directory as text, expected_scope as text, scoped
         end repeat
     end when
     when state.generation is at least 2147483646 then give failed_open with owner being owner, code being "exhausted", uncertain being no end when
-    value objects_private is is_private_directory with path being (objects_path with directory being selected)
-    when objects_private.is_error with nothing or not (objects_private.unwrap with nothing) then
+    when not (record_objects_private with directory being selected) then
         give failed_open with owner being owner, code being "corrupt", uncertain being no
     end when
     repeat for offset from 0 to (state.index.count with nothing)
@@ -690,7 +632,7 @@ open_existing_records receives directory as text, expected_scope as text, scoped
     set state.generation to state.generation plus 1
     value candidate is prepare_manifest with state being state
     when candidate.code does not equal "ok" then give failed_open with owner being owner, code being candidate.code, uncertain being no end when
-    when (publish_payload with path being (manifest_path with directory being selected), prepared being candidate.envelope, replace being yes) does not equal "ok" then
+    when not (publish_record_manifest with directory being selected, prepared being candidate.envelope, replace being yes) then
         give failed_open with owner being owner, code being "storage_error", uncertain being yes
     end when
     give activate with owner being owner, state being state, payload being candidate.payload, code being "ready"

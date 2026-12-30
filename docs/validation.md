@@ -1,5 +1,17 @@
 # Development validation
 
+## Record storage boundary — 2026-12-29
+
+The Linux development SDK from NIL `8445a2de` passed
+`./scripts/test-records.sh`, `./scripts/test-guarded.sh`,
+`./scripts/test-lite.sh`, and the Studio provider runner on both the NIL
+VM and the Linux native executable. The record checks include exact 4 MiB
+bodies, a store with more than 1,024 keys, fail-closed body and manifest
+corruption checks, and separate body and manifest publication failures.
+The Studio probe uses the same pinned Dimension declaration and verifies
+exact restart and restore across the extracted file operations.
+[Record storage decision](design/ENI-0016-separate-record-file-operations.md)
+
 ## Hosted Anomalous Studio preferences — 2026-12-29
 
 `./scripts/test-anomalous.sh` passes on the NIL VM and as a Linux native
