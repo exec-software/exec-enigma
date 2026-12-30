@@ -3,8 +3,8 @@
 ## Native fenced opaque storage — 2026-12-29
 
 Anomalous `c78d62b` passed `./djinn run -- native-enigma-store-smoke`
-with a 4,096-byte object on a separate QEMU disk. Four cold processes cover first publication, a
-lost acknowledgement after a completed ATA flush, exact recovery, and
+with a 4,096-byte object on a separate QEMU disk. Four cold processes
+cover first publication, a lost acknowledgement after a completed ATA flush, exact recovery, and
 refusal of corrupt newest data. The host compares every disk byte with
 its independently encoded image, including the sectors outside the
 granted extent. The guest verifies that stale writer and generation
@@ -47,6 +47,24 @@ Matrix-to-Hivemind, Hivemind-to-Ny, and Matrix-to-Hivemind-to-Ny calls.
 All three returned `42` without output. Profile-2 host execution stopped
 each at an instruction budget of two. The native guest run covered the
 Matrix-to-Ny edition.
+
+## Hosted Studio provider admission — 2026-12-29
+
+The NIL Framework review replayed 20 editions each with SDKs `8445a2de`
+and `031d781`. Both produced the same 2,667-byte Matrix and Ny edition
+combining Enigma's index-framing functions with a synthetic length check.
+Anomalous's host profile 2 accepted 1,187 and 4,096 bytes in 58
+instructions with a zero service ceiling. The program refused 4,097
+bytes. These cases exercise arithmetic and admission in the host
+executor. The QEMU result above applies to the sealed 682-byte edition.
+
+The Studio theme predicate and a small 16-byte entropy diagnostic ran
+in the NIL VM. Host profile 2 refused both at admission. Host profile 52
+also refused the entropy diagnostic with the entropy bit enabled and
+no calls issued. The current guest needs an independently admitted
+provider edition and separately supervised request/reply, storage, and
+entropy grants.
+[Native integration gate](design/ENI-0015-anomalous-provider.md#native-studio-integration-gate)
 
 ## Record storage boundary — 2026-12-29
 
