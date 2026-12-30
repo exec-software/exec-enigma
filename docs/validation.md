@@ -1,5 +1,23 @@
 # Development validation
 
+## Native fenced opaque storage — 2026-12-29
+
+Anomalous `c78d62b` passed `./djinn run -- native-enigma-store-smoke`
+with a 4,096-byte object on a separate QEMU disk. Four cold processes cover first publication, a
+lost acknowledgement after a completed ATA flush, exact recovery, and
+refusal of corrupt newest data. The host compares every disk byte with
+its independently encoded image, including the sectors outside the
+granted extent. The guest verifies that stale writer and generation
+requests leave the I/O counters unchanged and that an uncertain owner
+refuses further operations.
+
+The pinned hosted Studio fixture's largest observed snapshot was
+1,187 bytes with a 12-byte length frame. The QEMU storage proof uses
+synthetic bytes and kernel task identities. Native Studio execution
+and durable retirement of its application grants still require the
+provider and storage service to be connected.
+[Anomalous fenced storage proof](https://github.com/exec-software/exec-anomalous/pull/71)
+
 ## Native task-bound request and reply — 2026-12-29
 
 Anomalous `d6e18ae` and native-client `464b719` passed

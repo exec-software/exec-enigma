@@ -47,6 +47,14 @@ Native Enigma also needs fresh incarnation entropy and an independently
 admitted request/reply route. Qualify the bounded service on its actual
 medium before issuing durable receipts from the native provider.
 
+The [native object proof][native-store] qualifies one 4 KiB opaque value
+on a private QEMU disk with boot-local writer fencing and cold recovery.
+The largest observed Studio snapshot in the hosted single-preference
+fixture was 1,187 bytes with a 12-byte length frame, including its
+canonical manifest and the sole live body. A supervised storage
+adapter still needs to publish and validate the provider's data and
+authority state together within its declared limits.
+
 ## Verification
 
 - Run `./scripts/test-records.sh` on the NIL VM and as a Linux native
@@ -58,3 +66,4 @@ medium before issuing durable receipts from the native provider.
 
 [native-nil]: https://github.com/exec-software/exec-anomalous/blob/e3b0e64b6f4c682c688a007e9667862237d03198/docs/adr/0215-run-an-admitted-nil-edition-in-a-native-task.md
 [durable-setup]: https://github.com/exec-software/exec-anomalous/blob/e3b0e64b6f4c682c688a007e9667862237d03198/docs/adr/0219-qualify-durable-native-antimatter-setup.md
+[native-store]: https://github.com/exec-software/exec-anomalous/pull/71

@@ -107,9 +107,13 @@ between two exact task generations, including closure before a queued
 request can reach the service after requester retirement.
 [Mixed-language admission proof][native-mixed] · [Native request/reply proof][native-rpc]
 
-The Studio provider still needs its own edition and resource budget, an
-application service binding that applies live admission policy, fenced
-object storage, and fresh guest entropy.
+The [native object proof][native-store] exercises one 4 KiB opaque value
+on a private QEMU disk. It checks writer retirement and expected
+generation before I/O, quarantines an uncertain commit, and refuses to
+mount if the newest value is damaged. The Studio provider still needs
+an admitted edition and resource budget, a supervised storage and
+request binding that applies live admission policy, and fresh guest
+entropy.
 
 [properties]: https://github.com/exec-software/exec-anomalous-dimension/blob/71d84c09ea0a96060fca8387a987ad2db603f508/code/anomalous.properties/readme.md
 [interpreter]: https://github.com/exec-software/exec-anomalous/blob/77bd87abb7d7814f24cf4e241c6fe4e9ce871a2c/docs/adr/0092-run-nil-on-anomalous-with-a-native-interpreter.md
@@ -119,3 +123,4 @@ object storage, and fresh guest entropy.
 [storage]: https://github.com/exec-software/exec-anomalous/blob/77bd87abb7d7814f24cf4e241c6fe4e9ce871a2c/docs/adr/0063-prove-native-durable-document-storage.md
 [native-mixed]: https://github.com/exec-software/exec-anomalous/pull/66
 [native-rpc]: https://github.com/exec-software/exec-anomalous/pull/70
+[native-store]: https://github.com/exec-software/exec-anomalous/pull/71
