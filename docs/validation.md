@@ -1,5 +1,22 @@
 # Development validation
 
+## Native Matrix and Ny admission — 2026-12-29
+
+Anomalous `490263b` and the loader at `943451f` ran a sealed profile-2
+package in QEMU at 96 MiB and 320 MiB. The pinned NIL compiler
+`8445a2de` reproduced the 682-byte edition. A Matrix entry called a Ny
+function and returned `42` in 14 instructions. A separate native task
+stopped after its two-instruction allowance. Both tasks ran at a zero
+workload service ceiling, produced no console bytes, and released their
+edition, authority, and mapped resources.
+[Anomalous mixed-language proof](https://github.com/exec-software/exec-anomalous/pull/66)
+
+Hosted profile-2 admission and the pinned Linux NIL VM also agreed on
+Matrix-to-Hivemind, Hivemind-to-Ny, and Matrix-to-Hivemind-to-Ny calls.
+All three returned `42` without output. Profile-2 host execution stopped
+each at an instruction budget of two. The native guest run covered the
+Matrix-to-Ny edition.
+
 ## Record storage boundary — 2026-12-29
 
 The Linux development SDK from NIL `8445a2de` passed

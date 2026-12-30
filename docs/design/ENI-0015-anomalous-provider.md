@@ -100,9 +100,16 @@ provide starting points for step 3. The first native end-to-end gate should
 commit one record, destroy the owner, restart from the same test media and
 require new authority before reading the exact persisted value.
 
+A native profile-2 QEMU fixture has qualified a sealed Matrix-to-Ny call
+with zero workload service authority and an enforced instruction budget.
+The Studio provider still needs its own edition and resource budget, an
+admitted request/reply route, fenced object storage, and fresh guest entropy.
+[Mixed-language admission proof][native-mixed]
+
 [properties]: https://github.com/exec-software/exec-anomalous-dimension/blob/71d84c09ea0a96060fca8387a987ad2db603f508/code/anomalous.properties/readme.md
 [interpreter]: https://github.com/exec-software/exec-anomalous/blob/77bd87abb7d7814f24cf4e241c6fe4e9ce871a2c/docs/adr/0092-run-nil-on-anomalous-with-a-native-interpreter.md
 [filesystem]: https://github.com/exec-software/exec-anomalous/blob/77bd87abb7d7814f24cf4e241c6fe4e9ce871a2c/specs/system/filesystem.md
 [packages]: https://github.com/exec-software/exec-anomalous/blob/77bd87abb7d7814f24cf4e241c6fe4e9ce871a2c/docs/package-layout.md
 [links]: https://github.com/exec-software/exec-anomalous/blob/77bd87abb7d7814f24cf4e241c6fe4e9ce871a2c/docs/adr/0183-qualify-ny-link-admission.md
 [storage]: https://github.com/exec-software/exec-anomalous/blob/77bd87abb7d7814f24cf4e241c6fe4e9ce871a2c/docs/adr/0063-prove-native-durable-document-storage.md
+[native-mixed]: https://github.com/exec-software/exec-anomalous/pull/66
