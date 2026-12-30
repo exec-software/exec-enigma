@@ -96,9 +96,48 @@ for that edition. Follow the [Anomalous package layout][packages].
    recovery claims at that layer with their own tests.
 
 The [native link fixture][links] and [durable document fixture][storage]
-provide starting points for step 3. The first native end-to-end gate should
-commit one record, destroy the owner, restart from the same test media and
-require new authority before reading the exact persisted value.
+provide starting points for step 3.
+
+## Native Studio integration gate
+
+Give each admitted Studio client a private request and reply route. The
+supervisor resolves the live peer, its subject, monotonic time, and the
+bound reply destination. During serialized dispatch, recheck the current
+Dimension session, the pinned Studio declaration source, edition and
+placement, plus rights and expiry. Compare the expected property version
+on writes. This first binding permits the editor and assistant to read.
+Only the editor can compare and set `theme` to `dark` or `light`.
+Closing a route retires its session and discards queued data.
+
+Give the supervised Enigma owner a separate gate for the one storage
+object. The supervisor keeps the writer lease and resolves the provider
+incarnation before both reads and commits. The RPC limit is 4,096 bytes
+including its envelope. Storage accepts 0–4,096 value bytes with
+presence, exact length, and durable generation carried separately from
+the checked byte buffer. Expected durable generation zero represents
+absence. A committed empty object has a positive generation. Check
+the complete framed manifest, authority state, and live body against
+the storage limit on every publication. Keep the RPC sequence, session
+generation, writer epoch, durable generation, and property version
+independent. An authority-clock update can change the durable generation
+while the property version stays fixed.
+
+| Storage evidence | Provider result |
+| --- | --- |
+| Durable publication and byte verification completed | `committed` with the new durable generation. Report the property version separately. |
+| Admission or expected generation was refused before I/O | `refused` with a bounded reason and zero object I/O. |
+| Staging failed before the marker attempt | `refused` with an unpublished outcome. Quarantine the owner. |
+| Marker attempt or subsequent verification failed | `outcome_unknown`. Quarantine the owner and require cold verified recovery. |
+
+After a response is lost following possible dispatch, retry delivery
+only for a retained reply with the same live route and sequence.
+Otherwise reconcile the value and version through a fresh authorized
+read before deciding whether to issue a new write. The first native end-to-end test should commit one editor
+change, lose its response, retire the route, and recover from the same
+media. Refuse the old authority before reading the exact saved value
+and version under fresh approval. Also check assistant write refusal,
+insufficient copy capacity, present-empty and full binary object values,
+and a damaged newest publication.
 
 A native profile-2 QEMU fixture has qualified a sealed Matrix-to-Ny call
 with zero workload service authority and an enforced instruction budget.
