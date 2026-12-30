@@ -36,12 +36,14 @@ Use `enigma.lite` for up to 16 text settings or small records. Its
 create, open, get, put, and close calls run in the application and use
 the same durable format as full records. [Lite guide](../ext/enigma-lite/README.md)
 
-## Try the Anomalous provider proof
+## Try the Anomalous Studio preferences host
 
-The hosted probe uses Dimension's checked admission sessions with one bounded
-Enigma record. It creates disposable stores on Linux and tests VM and native
-execution. Use [Dimension at `71d84c0`][dimension-proof] and an SDK built
-from [NIL Framework at `8445a2d`][nil-proof].
+The hosted example stores Studio's theme in one bounded Enigma record. The
+Linux supervisor checks each client's kernel-supplied sender credentials and
+selects its role before forwarding requests to the Matrix host. The test
+uses disposable stores and verifies the theme across restart and restore.
+Use [Dimension at `71d84c0`][dimension-proof] and an SDK built from
+[NIL Framework at `8445a2d`][nil-proof].
 
 ```sh
 DIMENSION_DIR=/absolute/path/to/dimension NIL_SDK=/absolute/path/to/sdk \
@@ -154,7 +156,7 @@ confirmed `capacity` response leaves the attempted evidence or grant change
 absent, preserves the observed permission clock floor, and keeps the owner
 usable. Compaction requires explicit scope-wide permission and gives up
 historical explanations. See [ENI-0008](design/ENI-0008-bounded-capacity.md).
-Multiwriter storage, general transactions, migrations, backups, native admission,
+Multiwriter storage, general transactions, migrations, operational backups, native admission,
 encryption, and network transport remain separate work. No release is qualified for sensitive or
 production data yet.
 

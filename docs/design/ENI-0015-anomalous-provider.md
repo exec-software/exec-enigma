@@ -32,22 +32,44 @@ with read and write rights and an agent with read rights to the same
 provider-selected key. Every allowed operation uses an Enigma grant with
 the corresponding rights, fresh context and a bounded byte budget.
 Provider denial returns no value or version and runs before any database
-operation. Closing a route ends its binding. Reopening retires loaded
-Enigma grants before a host can admit a new binding.
+operation. Closing a route revokes its Dimension session and discards its
+private Enigma client. Reopening durably retires the loaded Enigma grants
+before the host can admit a new binding.
 
-Keep identity and live authority with Anomalous. The first provider will
-serve application state after admission. Boot configuration, device
+The hosted Studio example uses the pinned Dimension declaration for its
+`theme` preference. The Linux supervisor checks the kernel-supplied sender
+credentials against the launched process and selects a role from host
+policy. Only the supervisor can send admission, close, and request
+messages to the Matrix provider's private pipe. The provider checks the
+declared package, edition, placement, and property before opening the
+record store. Each process starts with all routes unapproved.
+
+Keep identity and live authority with Anomalous. The provider serves
+application state after admission. Boot configuration, device
 ownership and the policy used to admit the provider stay at their existing
 boundaries during qualification. Preserve the [property contract][properties]
-for a settings consumer, including its type, label and per-property version
-semantics. An Enigma version is an opaque concurrency token at that boundary.
+for the single theme property. The host selects its label and storage scope.
+Each successful theme write advances the public property's version by one.
+This follows from the store's single-key bound and the record version used
+for compare-and-set. The record manifest can also commit the authority clock
+during a read or conflict while leaving the property version and body intact.
 
 ## Tradeoffs
 
-The hosted proof exercises the real Dimension session checks and Enigma
-recovery with synthetic policy. Its clock and subjects come from the fixture.
-It leaves native scheduling, authentication, and channel provenance to the
-Anomalous integration. It also leaves the current record schema unchanged.
+The hosted proof uses real Linux process provenance, Dimension session
+checks and Enigma recovery. Its supervisor assigns roles and supplies
+logical time under disposable policy. It still needs native provenance and
+host-authenticated person and agent identities for deployment.
+
+The restore proof copies a closed generation to a new private directory.
+It takes the writer lock and verifies the canonical manifest and every live
+body before copying. The test supervisor keeps the capture receipt separate
+and checks it against the backup before restoring.
+It leaves replaced and orphaned objects behind, places a fresh lock file
+in the destination and uses Enigma's ordinary recovery before admission.
+The restored store carries the captured database identity and version.
+Every restored client binding belongs to a new incarnation. Promote a
+restored generation only through a separately qualified operator procedure.
 
 Keep the engine in `exec-enigma`. Package a subsequent independently
 launchable adapter as `exec-anomalous-vessels-enigma` under
@@ -58,13 +80,15 @@ for that edition. Follow the [Anomalous package layout][packages].
 ## Verification and adoption
 
 1. Run `scripts/test-anomalous.sh` with the pinned Dimension checkout and
-   matching SDK. Check read access, an authorized CAS, stale CAS, revoked or
-   mismatched admission, and identical durable data after a process restart.
-   The fixture exercises the same local owner on Linux VM and native routes.
-2. Connect one disposable hosted application using verified sender
-   provenance and externally supplied policy. Qualify disconnect, stale
-   bindings, uncertain publication and reopening, then verify backup and
-   restore before moving a live application.
+   matching SDK. It builds the Studio preference host for Linux VM and
+   native execution. The supervisor uses the existing Studio client
+   requests and verifies read access, CAS, read-only refusal, expiry,
+   disconnect before queued dispatch, and fresh approval after restart.
+2. Inject a manifest publication failure and require an uncertain outcome.
+   Verify the closed-store copy and restore with the same application,
+   including exact bytes, the original property version and refusal of old
+   authority. A live application migration requires its own rollout and
+   restore rehearsal.
 3. Qualify native NIL execution, an independently admitted client and
    service, and bounded owned data transfer. Provide a storage adapter for
    a supervised object service with a fenced writer, exact bytes, an atomic

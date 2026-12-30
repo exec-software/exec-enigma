@@ -1,6 +1,29 @@
 # Development validation
 
-## Anomalous provider proof — 2026-12-29
+## Hosted Anomalous Studio preferences — 2026-12-29
+
+`./scripts/test-anomalous.sh` passes on the NIL VM and as a Linux native
+executable. It uses the Studio declaration and private peer fixture from
+Dimension `71d84c09` and the Linux development SDK from NIL `8445a2de`.
+The supervisor checks the exact Linux sender PID, UID and GID
+before granting the editor read and write access or the assistant read
+access. The test includes an unexpected sender, malformed requests, a stale
+write, an expired session, and a queued write after disconnect. A different
+application declaration is refused before durable open.
+
+The filesystem oracle verifies that `settings/theme` reaches version 2
+with exact `light` bytes. The original store and a restored copy reopen
+with distinct incarnations. Both retire the captured grants before serving
+that version to the freshly approved assistant. The verified backup copies
+only the live body and creates a fresh writer lock. Separate tests refuse a
+busy source, an occupied destination, and a changed or missing backup body.
+An injected manifest publication failure returns `outcome_unknown`, exits
+the provider, and leaves the unreferenced body outside the active manifest.
+
+This is an isolated Linux development run. Native Anomalous execution and
+live migration have separate gates. [Provider decision](design/ENI-0015-anomalous-provider.md)
+
+## Initial Anomalous provider proof — 2026-12-29
 
 The hosted probe uses Dimension `71d84c09` and the Anomalous guest SDK
 source revision `8445a2de` as a Linux development toolchain. The probe runs

@@ -16,6 +16,10 @@ case "$target" in
     vm|native) routes=$target ;;
     *) printf 'Target must be vm, native, or all.\n' >&2; exit 2 ;;
 esac
+if [[ $(uname -s) != Linux ]]; then
+    printf 'Studio provider validation requires Linux process credentials.\n' >&2
+    exit 2
+fi
 
 dimension_revision=71d84c09ea0a96060fca8387a987ad2db603f508
 if [[ ${DIMENSION_DIR:-} != /* || ! -d "$DIMENSION_DIR" ]]; then
@@ -42,13 +46,16 @@ ln -s -- "$enigma_project_root/ext" "$temporary/ext"
 # Stage the published inputs from the commit, leaving the source checkout alone.
 git -C "$DIMENSION_DIR" archive "$dimension_revision" \
     dimension license notice.md code/kit \
-    code/anomalous.admission code/anomalous.application code/anomalous.warrant |
+    code/anomalous.admission code/anomalous.application code/anomalous.warrant \
+    code/examples/studio.nildata code/tests/property_host.py |
     tar -xf - -C "$temporary/dimension"
 "$temporary/dimension/dimension" stage "$fixture/dimensions" anomalous.admission
 
 project="$fixture/nil.project.nildata"
 "$NIL_SDK/nilbuild" check --project "$project" --sdk "$NIL_SDK"
 "$NIL_SDK/nilbuild" build --project "$project" --sdk "$NIL_SDK" --target "$target"
-ENIGMA_ANOMALOUS_PROBE="$temporary/build/anomalous-probe/enigma-anomalous-probe" \
-    ENIGMA_TEST_TARGETS="$routes" python3 -I -m unittest discover \
-    -s "$enigma_project_root/tests" -p test_anomalous.py -v
+export ENIGMA_ANOMALOUS_PROBE="$temporary/build/anomalous-provider/enigma-studio-provider"
+export ENIGMA_DIMENSION_FIXTURE="$temporary/dimension"
+export ENIGMA_TEST_TARGETS="$routes"
+python3 -I -m unittest discover -s "$enigma_project_root/tests" -p anomalous_backup.py -v
+python3 -I -m unittest discover -s "$enigma_project_root/tests" -p test_anomalous.py -v
