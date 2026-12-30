@@ -1,5 +1,29 @@
 # Development validation
 
+## Anomalous provider proof — 2026-12-29
+
+The hosted probe uses Dimension `71d84c09` and the Anomalous guest SDK
+source revision `8445a2de` as a Linux development toolchain. The probe runs
+on the NIL VM and as a Linux native executable. In each route, the filesystem
+oracle verifies separate seed and reopen processes, exact UTF-8 bytes,
+record versions, the fresh incarnation, and retirement of both initial
+record grants before a new read grant is issued. A second reopen retires
+that grant in turn and preserves the same record bytes and version.
+
+Dimension's independent `make properties` run verified its existing
+Linux peer credentials, access checks, disconnect and restart. The Enigma
+probe calls the real Dimension session checks in its local fixture host.
+
+At Anomalous `77bd87ab`, `./djinn run -- native-durable-smoke` built its
+image and the first QEMU guest emitted the durable proof success record. The
+host verifier expected 65 records and received 71 after six network boot
+records were added to the transcript. The run stopped before cold recovery.
+The separate `ny-vessel-smoke` reached its guest success record and then
+failed when its verifier encountered a network record where it expected the
+display-ready record.
+The [provider decision](design/ENI-0015-anomalous-provider.md) tracks the
+native execution, transport and storage milestones.
+
 ## NIL repository layout — 2026-12-28
 
 NIL master at `76668871` pins 21 source units under their existing paths.

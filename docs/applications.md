@@ -36,6 +36,24 @@ Use `enigma.lite` for up to 16 text settings or small records. Its
 create, open, get, put, and close calls run in the application and use
 the same durable format as full records. [Lite guide](../ext/enigma-lite/README.md)
 
+## Try the Anomalous provider proof
+
+The hosted probe uses Dimension's checked admission sessions with one bounded
+Enigma record. It creates disposable stores on Linux and tests VM and native
+execution. Use [Dimension at `71d84c0`][dimension-proof] and an SDK built
+from [NIL Framework at `8445a2d`][nil-proof].
+
+```sh
+DIMENSION_DIR=/absolute/path/to/dimension NIL_SDK=/absolute/path/to/sdk \
+  ./scripts/test-anomalous.sh
+```
+
+The [provider decision](design/ENI-0015-anomalous-provider.md) describes the
+hosted and native adoption gates.
+
+[dimension-proof]: https://github.com/exec-software/exec-anomalous-dimension/tree/71d84c09ea0a96060fca8387a987ad2db603f508
+[nil-proof]: https://github.com/exec-software/exec-nilf/tree/8445a2de58d4b0b26d15faa13a4444c97dc6d607
+
 ## Run the evidence example
 
 The Matrix CLI and embedded durable evidence package share a session

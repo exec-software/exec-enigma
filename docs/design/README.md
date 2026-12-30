@@ -110,9 +110,9 @@ persistence guide](../persistence.md).
 
 ## Next questions and milestones
 
-1. **Native authority integration:** consume verified Anomalous admission and
-   installed sigils through an explicit adapter. Define request/effect binding,
-   replay handling, fresh session incarnations, and the trusted clock boundary.
+1. **Anomalous provider:** qualify a hosted record adapter, then native
+   execution, admission and storage. See
+   [ENI-0015](ENI-0015-anomalous-provider.md).
 2. **Richer evidence semantics:** evaluate typed values, causal dependencies,
    derived conclusions, and changes that invalidate them. Define how authority
    and provenance propagate before exposing cross-scope reasoning.

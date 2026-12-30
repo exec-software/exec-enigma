@@ -1,0 +1,214 @@
+book enigma.validation.anomalous
+
+read arg_count, arg from nil.std.system
+read random_hex from nil.std.security
+read admission_subject, admission_session, start_admission_session,
+    admission_session_current, revoke_admission_session from anomalous.admission
+read actor_person, actor_agent from anomalous.warrant
+read access_context from enigma.authority
+read bytes_of, text_of from enigma.durable_io
+read record_access_limits from enigma.records.authority
+read record_bounds, record_owner, record_reply, record_failure, record_get_receipt,
+    record_put_receipt, create_bounded_record_database, open_bounded_record_database from enigma.records.session
+read record_client, connect_records, provision_record_host from enigma.records.client
+
+probe_scope returns text begin paragraph
+    give "anomalous.provider.test"
+end paragraph
+
+probe_key returns text begin paragraph
+    give "settings/theme"
+end paragraph
+
+probe_bounds returns record_bounds begin paragraph
+    give build record_bounds with max_keys being 1, max_body_bytes being 64, max_live_bytes being 64
+end paragraph
+
+!!! This binding lives only in the synthetic trusted host. Its grants cover
+!!! the Enigma scope; the dispatch below restricts access to one exact key.
+probe_binding begin record
+    field session as admission_session
+    field client as record_client
+    field slot as number
+    field can_write as boolean
+end record
+
+probe_subject receives principal as text, actor as number, slot as number, target_generation as number returns admission_subject begin paragraph
+    give build admission_subject with principal_id being principal, session_id being (formatted "login:{slot}"),
+        actor being actor, context_id being "work", instance_id being "settings",
+        target_id being "settings.theme", target_generation being target_generation
+end paragraph
+
+caller_context receives principal as text, slot as number, tick as number returns access_context begin paragraph
+    give build access_context with entity being principal, session being slot, audience being "enigma", tick being tick
+end paragraph
+
+bind_probe receives owner as record_owner, subject as admission_subject, slot as number,
+    tick as number, actions as number returns probe_binding begin paragraph
+    value tag is random_hex with byte_count being 16
+    expect not (tag.is_error with nothing)
+    value session is start_admission_session with subject being subject, generation being owner.incarnation,
+        tag being ("fixture:" plus (tag.unwrap with nothing))
+    expect admission_session_current with session being session, generation being owner.incarnation, subject being subject
+    value can_write is actions equals 3
+    variable write_bytes as number is 0
+    when can_write then set write_bytes to 64 end when
+    value limits is build record_access_limits with max_read_bytes being 64, max_write_bytes being write_bytes,
+        max_scan_keys being 0, max_list_keys being 0, max_list_metadata_bytes being 0
+    value issued is provision_record_host with owner being owner, entity being subject.principal_id, session_id being slot,
+        actions being actions, expires being tick plus 2, limits being limits, tick being tick
+    expect issued.confirmed
+    expect issued.receipt.code equals "ok"
+    expect issued.receipt.grant_id equals slot
+    give build probe_binding with session being session, can_write being can_write,
+        client being (connect_records with owner being owner, grant_id being issued.receipt.grant_id), slot being slot
+end paragraph
+
+read_probe receives binding as probe_binding, live as admission_subject, generation as text, tick as number
+    returns record_reply of enigma.records.session::record_get_receipt begin paragraph
+    when not (admission_session_current with session being binding.session, generation being generation, subject being live) then
+        value receipt is build record_get_receipt with code being "denied", found being no, content being [], version being 0, byte_length being 0
+        give build record_reply of enigma.records.session::record_get_receipt with confirmed being yes, receipt being receipt,
+            failure being (build record_failure with code being "", outcome_unknown being no)
+    end when
+    give binding.client.get with caller being (caller_context with principal being live.principal_id, slot being binding.slot, tick being tick),
+        key being (probe_key with nothing), max_body_bytes being 64
+end paragraph
+
+write_probe receives binding as probe_binding, live as admission_subject, generation as text,
+    tick as number, content as text, expected_version as number
+    returns record_reply of enigma.records.session::record_put_receipt begin paragraph
+    when not (admission_session_current with session being binding.session, generation being generation, subject being live) or not binding.can_write then
+        value receipt is build record_put_receipt with code being "denied", version being 0, byte_length being 0
+        give build record_reply of enigma.records.session::record_put_receipt with confirmed being yes, receipt being receipt,
+            failure being (build record_failure with code being "", outcome_unknown being no)
+    end when
+    give binding.client.put with caller being (caller_context with principal being live.principal_id, slot being binding.slot, tick being tick),
+        key being (probe_key with nothing), content being (bytes_of with content being content), expected_version being expected_version
+end paragraph
+
+expect_denied_read receives answer as record_reply of enigma.records.session::record_get_receipt returns nothing begin paragraph
+    expect answer.confirmed
+    expect answer.receipt.code equals "denied"
+    expect not answer.receipt.found
+    expect answer.receipt.version equals 0
+    expect answer.receipt.byte_length equals 0
+    expect (the length of answer.receipt.content) equals 0
+    expect answer.failure.code equals ""
+    expect not answer.failure.outcome_unknown
+    give nothing
+end paragraph
+
+expect_denied_write receives answer as record_reply of enigma.records.session::record_put_receipt returns nothing begin paragraph
+    expect answer.confirmed
+    expect answer.receipt.code equals "denied"
+    expect answer.receipt.version equals 0
+    expect answer.receipt.byte_length equals 0
+    expect answer.failure.code equals ""
+    expect not answer.failure.outcome_unknown
+    give nothing
+end paragraph
+
+expect_body receives answer as record_reply of enigma.records.session::record_get_receipt returns nothing begin paragraph
+    expect answer.confirmed
+    expect answer.receipt.code equals "ok"
+    expect answer.receipt.found
+    expect answer.receipt.version equals 2
+    expect answer.receipt.byte_length equals 11
+    expect (text_of with octets being answer.receipt.content) equals "dark: café"
+    give nothing
+end paragraph
+
+seed_probe receives directory as text returns override integer begin paragraph
+    value opened is create_bounded_record_database with directory being directory,
+        scope being (probe_scope with nothing), bounds being (probe_bounds with nothing)
+    expect opened.code equals "created"
+    value owner is opened.owner
+    value instance is owner.incarnation
+    value person is probe_subject with principal being "anomalous:person", actor being actor_person, slot being 1, target_generation being 1
+    value agent is probe_subject with principal being "anomalous:agent", actor being actor_agent, slot being 2, target_generation being 1
+    value writer is bind_probe with owner being owner, subject being person, slot being 1, tick being 1, actions being 3
+    value reader is bind_probe with owner being owner, subject being agent, slot being 2, tick being 1, actions being 1
+
+    value initial is write_probe with binding being writer, live being person, generation being instance,
+        tick being 1, content being "light", expected_version being 0
+    expect initial.confirmed
+    expect initial.receipt.code equals "ok"
+    expect initial.receipt.version equals 1
+    value saved is write_probe with binding being writer, live being person, generation being instance,
+        tick being 1, content being "dark: café", expected_version being initial.receipt.version
+    expect saved.confirmed
+    expect saved.receipt.code equals "ok"
+    expect saved.receipt.version equals 2
+
+    value stale is write_probe with binding being writer, live being person, generation being instance,
+        tick being 1, content being "stale", expected_version being initial.receipt.version
+    expect stale.confirmed
+    expect stale.receipt.code equals "conflict"
+    expect stale.receipt.version equals 0
+    evaluate expect_body with answer being (read_probe with binding being reader, live being agent, generation being instance, tick being 1)
+
+    !!! Tick 2 would be persisted if a refusal reached the engine. The host's
+    !!! role policy and Dimension admission checks deny these before dispatch.
+    value before is owner.describe_state with nothing
+    expect before.code equals "ok"
+    expect before.clock_floor equals 1
+    evaluate expect_denied_write with answer being (write_probe with binding being reader, live being agent, generation being instance,
+        tick being 2, content being "not written", expected_version being saved.receipt.version)
+    value mismatched is probe_subject with principal being agent.principal_id, actor being actor_agent, slot being 1, target_generation being 1
+    evaluate expect_denied_read with answer being (read_probe with binding being reader, live being mismatched, generation being instance, tick being 2)
+    expect revoke_admission_session with session being reader.session
+    evaluate expect_denied_read with answer being (read_probe with binding being reader, live being agent, generation being instance, tick being 2)
+    expect revoke_admission_session with session being writer.session
+    evaluate expect_denied_write with answer being (write_probe with binding being writer, live being person, generation being instance,
+        tick being 2, content being "revoked", expected_version being saved.receipt.version)
+    value after is owner.describe_state with nothing
+    expect after.code equals "ok"
+    expect after.clock_floor equals 1
+    expect after.generation equals before.generation
+    expect (owner.close with nothing) equals "closed"
+    say "anomalous provider seed ok"
+    give 0
+end paragraph
+
+reopen_probe receives directory as text returns override integer begin paragraph
+    value opened is open_bounded_record_database with directory being directory,
+        scope being (probe_scope with nothing), bounds being (probe_bounds with nothing)
+    expect opened.code equals "ready"
+    value owner is opened.owner
+    value state is owner.describe_state with nothing
+    expect state.code equals "ok"
+    expect state.clock_floor is at least 1
+
+    !!! Check the old Enigma grants directly as a trusted oracle, even with
+    !!! the new incarnation. No old hosted admission is reconstructed.
+    value old_writer is connect_records with owner being owner, grant_id being 1
+    value prior_agent_slot is state.clock_floor plus 1
+    value old_reader is connect_records with owner being owner, grant_id being prior_agent_slot
+    evaluate expect_denied_read with answer being (old_writer.get with caller being
+        (caller_context with principal being "anomalous:person", slot being 1, tick being state.clock_floor),
+        key being (probe_key with nothing), max_body_bytes being 64)
+    evaluate expect_denied_read with answer being (old_reader.get with caller being
+        (caller_context with principal being "anomalous:agent", slot being prior_agent_slot, tick being state.clock_floor),
+        key being (probe_key with nothing), max_body_bytes being 64)
+
+    value tick is state.clock_floor plus 1
+    value next_slot is tick plus 1
+    value agent is probe_subject with principal being "anomalous:agent", actor being actor_agent,
+        slot being next_slot, target_generation being tick
+    value reader is bind_probe with owner being owner, subject being agent, slot being next_slot, tick being tick, actions being 1
+    evaluate expect_body with answer being (read_probe with binding being reader, live being agent,
+        generation being state.incarnation, tick being tick)
+    expect (owner.close with nothing) equals "closed"
+    say "anomalous provider reopen ok"
+    give 0
+end paragraph
+
+main returns override integer begin paragraph
+    when (arg_count with nothing) does not equal 2 then give 2 end when
+    value mode is arg with index being 0
+    value directory is arg with index being 1
+    when mode equals "seed" then give seed_probe with directory being directory end when
+    when mode equals "reopen" then give reopen_probe with directory being directory end when
+    give 2
+end paragraph
