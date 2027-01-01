@@ -1,0 +1,105 @@
+book enigma.records.file_storage
+
+read create_private_directory, is_private_directory, is_private_regular_file, acquire_file_lock,
+    release_file_lock, file_lock_is_held, sync_directory, write_bytes_durable from nil.std.io
+read envelope_text, envelope_limit from enigma.persistence
+read private_bytes, read_private_bytes, parent_directory, publish_payload, hex_id_ok from enigma.durable_io
+
+!!! Trusted owner code checks its live lock before dispatch or recovery.
+
+manifest_path receives directory as text returns text begin paragraph
+    give directory plus "/manifest.json"
+end paragraph
+
+objects_path receives directory as text returns text begin paragraph
+    give directory plus "/objects"
+end paragraph
+
+body_path receives directory as text, body_id as text returns text begin paragraph
+    give (objects_path with directory being directory) plus "/" plus body_id
+end paragraph
+
+public record_file_open begin record
+    field code as text
+    field lock_token as number
+end record
+
+public record_objects_private receives directory as text returns boolean begin paragraph
+    value inspected is is_private_directory with path being (objects_path with directory being directory)
+    give not (inspected.is_error with nothing) and (inspected.unwrap with nothing)
+end paragraph
+
+!!! On a failure after lock acquisition, the caller still closes the token.
+public open_record_files receives directory as text, create as boolean returns record_file_open begin paragraph
+    when create then
+        value created is create_private_directory with path being directory
+        when created.is_error with nothing or not (created.unwrap with nothing) then
+            give build record_file_open with code being "create_error", lock_token being 0
+        end when
+    end when
+    value private is is_private_directory with path being directory
+    when private.is_error with nothing or not (private.unwrap with nothing) then
+        give build record_file_open with code being "unsafe_directory", lock_token being 0
+    end when
+    value locked is acquire_file_lock with path being (directory plus "/.lock"), create being create
+    when locked.is_error with nothing then
+        give build record_file_open with code being "lock_error", lock_token being 0
+    end when
+    value token is locked.unwrap with nothing
+    when create then
+        value objects is create_private_directory with path being (objects_path with directory being directory)
+        when objects.is_error with nothing or not (objects.unwrap with nothing) then
+            give build record_file_open with code being "storage_error", lock_token being token
+        end when
+        when not (record_objects_private with directory being directory) then
+            give build record_file_open with code being "unsafe_directory", lock_token being token
+        end when
+    end when
+    give build record_file_open with code being "ok", lock_token being token
+end paragraph
+
+public record_file_lock_state receives token as number returns text begin paragraph
+    value held is file_lock_is_held with token being token
+    when held.is_error with nothing then give "lock_error" end when
+    when not (held.unwrap with nothing) then give "lock_lost" end when
+    give "ok"
+end paragraph
+
+public close_record_files receives token as number returns text begin paragraph
+    when token is at most 0 then give "closed" end when
+    when (record_file_lock_state with token being token) does not equal "ok" then give "lock_error" end when
+    value released is release_file_lock with token being token
+    when released.is_error with nothing or not (released.unwrap with nothing) then give "lock_error" end when
+    give "closed"
+end paragraph
+
+public read_record_manifest_bytes receives directory as text returns private_bytes begin paragraph
+    give read_private_bytes with path being (manifest_path with directory being directory), maximum_bytes being (envelope_limit with nothing)
+end paragraph
+
+public read_record_body_bytes receives directory as text, body_id as text, maximum_bytes as number returns private_bytes begin paragraph
+    when not (hex_id_ok with candidate being body_id) or not (record_objects_private with directory being directory) then
+        value empty as array of override byte is []
+        give build private_bytes with ok being no, content being empty
+    end when
+    give read_private_bytes with path being (body_path with directory being directory, body_id being body_id), maximum_bytes being maximum_bytes
+end paragraph
+
+!!! Body publication has no effect on the current manifest.
+public stage_record_body receives directory as text, body_id as text, content as array of override byte returns boolean begin paragraph
+    when not (hex_id_ok with candidate being body_id) or not (record_objects_private with directory being directory) then give no end when
+    value path is body_path with directory being directory, body_id being body_id
+    value written is write_bytes_durable with path being path, content being content, replace being no
+    when written.is_error with nothing or not (written.unwrap with nothing) then give no end when
+    value inspected is is_private_regular_file with path being path
+    give not (inspected.is_error with nothing) and (inspected.unwrap with nothing)
+end paragraph
+
+!!! A failed manifest publication has an uncertain outcome to its caller.
+public publish_record_manifest receives directory as text, prepared as envelope_text, replace as boolean returns boolean begin paragraph
+    when (publish_payload with path being (manifest_path with directory being directory),
+        prepared being prepared, replace being replace) does not equal "ok" then give no end when
+    when replace then give yes end when
+    value synced is sync_directory with path being (parent_directory with path being directory)
+    give not (synced.is_error with nothing) and (synced.unwrap with nothing)
+end paragraph

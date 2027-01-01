@@ -1,5 +1,150 @@
 # Development validation
 
+## Native provider incarnation — 2026-12-31
+
+Anomalous `dbcac20` passed `./djinn run -- native-provider-activation-smoke`
+across five cold QEMU boots at 96 MiB. The kernel refused an entropy grant
+from a retired task incarnation. It activated the synthetic provider after
+publishing a new 16-byte incarnation and verifying the complete value.
+Masking guest RDRAND left the disk unchanged. Losing the observation of a
+completed flush left the owner quarantined and the provider inactive.
+A fresh boot recovered that publication and activated after publishing
+another incarnation. The host checked every disk byte after each boot.
+[Native activation proof](https://github.com/exec-software/exec-anomalous/pull/87)
+
+The record engine and the standalone framing probe now import
+`enigma.records.framing`. Both pinned SDKs emitted the same 2,779-byte
+Matrix and Ny host edition with the shared module. The size check accepted
+4,096 bytes in 58 instructions and returned a size refusal for 4,097.
+Pinned VM and Linux-native record and Studio suites passed after the
+extraction. The native activation proof uses an opaque fixture. The
+Studio provider still needs an admitted edition and application routing.
+
+## Native fenced opaque storage — 2026-12-29
+
+Anomalous `c78d62b` passed `./djinn run -- native-enigma-store-smoke`
+with a 4,096-byte object on a separate QEMU disk. Four cold processes
+cover first publication, a lost acknowledgement after a completed ATA flush, exact recovery, and
+refusal of corrupt newest data. The host compares every disk byte with
+its independently encoded image, including the sectors outside the
+granted extent. The guest verifies that stale writer and generation
+requests leave the I/O counters unchanged and that an uncertain owner
+refuses further operations.
+
+The pinned hosted Studio fixture's largest observed snapshot was
+1,187 bytes with a 12-byte length frame. The QEMU storage proof uses
+synthetic bytes and kernel task identities. Native Studio execution
+and durable retirement of its application grants still require the
+provider and storage service to be connected.
+[Anomalous fenced storage proof](https://github.com/exec-software/exec-anomalous/pull/71)
+
+## Native task-bound request and reply — 2026-12-29
+
+Anomalous `d6e18ae` and native-client `464b719` passed
+`./djinn run -- native-rpc-smoke` in QEMU at 96 MiB and 320 MiB.
+The tasks exchanged exact eight-byte binary packets on a fixed pair
+using a kernel-issued correlation. Both boots verified wrong-role,
+wrong-correlation, insufficient-capacity and checked-copy refusals.
+In the retirement case the requester left a queued packet. The kernel
+closed the route before scheduling the service. The service received
+closure for both attempted operations and its destination stayed intact.
+The controller cleared both channel buffers and restored task resources.
+[Anomalous request/reply proof](https://github.com/exec-software/exec-anomalous/pull/70)
+
+## Native Matrix and Ny admission — 2026-12-29
+
+Anomalous `490263b` and the loader at `943451f` ran a sealed profile-2
+package in QEMU at 96 MiB and 320 MiB. The pinned NIL compiler
+`8445a2de` reproduced the 682-byte edition. A Matrix entry called a Ny
+function and returned `42` in 14 instructions. A separate native task
+stopped after its two-instruction allowance. Both tasks ran at a zero
+workload service ceiling, produced no console bytes, and released their
+edition, authority, and mapped resources.
+[Anomalous mixed-language proof](https://github.com/exec-software/exec-anomalous/pull/66)
+
+Hosted profile-2 admission and the pinned Linux NIL VM also agreed on
+Matrix-to-Hivemind, Hivemind-to-Ny, and Matrix-to-Hivemind-to-Ny calls.
+All three returned `42` without output. Profile-2 host execution stopped
+each at an instruction budget of two. The native guest run covered the
+Matrix-to-Ny edition.
+
+## Hosted Studio provider admission — 2026-12-29
+
+The NIL Framework review replayed 20 editions each with SDKs `8445a2de`
+and `031d781`. Both produced the same 2,667-byte Matrix and Ny edition
+combining Enigma's index-framing functions with a synthetic length check.
+Anomalous's host profile 2 accepted 1,187 and 4,096 bytes in 58
+instructions with a zero service ceiling. The program refused 4,097
+bytes. These cases exercise arithmetic and admission in the host
+executor. The QEMU result above applies to the sealed 682-byte edition.
+
+The Studio theme predicate and a small 16-byte entropy diagnostic ran
+in the NIL VM. Host profile 2 refused both at admission. Host profile 52
+also refused the entropy diagnostic with the entropy bit enabled and
+no calls issued. The current guest needs an independently admitted
+provider edition and separately supervised request/reply, storage, and
+entropy grants.
+[Native integration gate](design/ENI-0015-anomalous-provider.md#native-studio-integration-gate)
+
+## Record storage boundary — 2026-12-29
+
+The Linux development SDK from NIL `8445a2de` passed
+`./scripts/test-records.sh`, `./scripts/test-guarded.sh`,
+`./scripts/test-lite.sh`, and the Studio provider runner on both the NIL
+VM and the Linux native executable. The record checks include exact 4 MiB
+bodies, a store with more than 1,024 keys, fail-closed body and manifest
+corruption checks, and separate body and manifest publication failures.
+The Studio probe uses the same pinned Dimension declaration and verifies
+exact restart and restore across the extracted file operations.
+[Record storage decision](design/ENI-0016-separate-record-file-operations.md)
+
+## Hosted Anomalous Studio preferences — 2026-12-29
+
+`./scripts/test-anomalous.sh` passes on the NIL VM and as a Linux native
+executable. It uses the Studio declaration and private peer fixture from
+Dimension `71d84c09` and the Linux development SDK from NIL `8445a2de`.
+The supervisor checks the exact Linux sender PID, UID and GID
+before granting the editor read and write access or the assistant read
+access. The test includes an unexpected sender, malformed requests, a stale
+write, an expired session, and a queued write after disconnect. A different
+application declaration is refused before durable open.
+
+The filesystem oracle verifies that `settings/theme` reaches version 2
+with exact `light` bytes. The original store and a restored copy reopen
+with distinct incarnations. Both retire the captured grants before serving
+that version to the freshly approved assistant. The verified backup copies
+only the live body and creates a fresh writer lock. Separate tests refuse a
+busy source, an occupied destination, and a changed or missing backup body.
+An injected manifest publication failure returns `outcome_unknown`, exits
+the provider, and leaves the unreferenced body outside the active manifest.
+
+This is an isolated Linux development run. Native Anomalous execution and
+live migration have separate gates. [Provider decision](design/ENI-0015-anomalous-provider.md)
+
+## Initial Anomalous provider proof — 2026-12-29
+
+The hosted probe uses Dimension `71d84c09` and the Anomalous guest SDK
+source revision `8445a2de` as a Linux development toolchain. The probe runs
+on the NIL VM and as a Linux native executable. In each route, the filesystem
+oracle verifies separate seed and reopen processes, exact UTF-8 bytes,
+record versions, the fresh incarnation, and retirement of both initial
+record grants before a new read grant is issued. A second reopen retires
+that grant in turn and preserves the same record bytes and version.
+
+Dimension's independent `make properties` run verified its existing
+Linux peer credentials, access checks, disconnect and restart. The Enigma
+probe calls the real Dimension session checks in its local fixture host.
+
+At Anomalous `77bd87ab`, `./djinn run -- native-durable-smoke` built its
+image and the first QEMU guest emitted the durable proof success record. The
+host verifier expected 65 records and received 71 after six network boot
+records were added to the transcript. The run stopped before cold recovery.
+The separate `ny-vessel-smoke` reached its guest success record and then
+failed when its verifier encountered a network record where it expected the
+display-ready record.
+The [provider decision](design/ENI-0015-anomalous-provider.md) tracks the
+native execution, transport and storage milestones.
+
 ## NIL repository layout — 2026-12-28
 
 NIL master at `76668871` pins 21 source units under their existing paths.

@@ -62,6 +62,33 @@ def manifest(directory: Path) -> tuple[bytes, dict, dict]:
 
 @unittest.skipUnless(ENABLED, "run scripts/test-records.sh to build the record probe")
 class RecordTests(unittest.TestCase):
+    def test_index_framing_runs_without_standard_library(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="enigma-record-framing-") as temporary:
+            directory = Path(temporary)
+            entry = directory / "main.matrix"
+            edition = directory / "framing.nil"
+            entry.write_text("""book main
+
+read index_framing from enigma.records.framing
+
+context "Measure the index framing when a second page is needed"
+main returns override integer begin paragraph
+    give (index_framing with count being 33) becomes override integer
+end paragraph
+""", encoding="utf-8")
+            compiled = subprocess.run(
+                [SDK / "nilcompiler", "--quiet", "--no-bundle", "--no-stdlib", "--no-context-registration",
+                 "-I", ROOT / "src", "-o", edition, entry],
+                capture_output=True, check=False, timeout=30,
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr.decode("utf-8", "replace"))
+            executed = subprocess.run(
+                [SDK / "nilinterpreter", "--strict-bounds", "--no-ai", edition],
+                capture_output=True, check=False, timeout=30,
+            )
+            self.assertEqual(executed.returncode, 38, executed.stderr.decode("utf-8", "replace"))
+            self.assertEqual(executed.stdout, b"")
+
     def create(self, route: str, directory: Path, content: bytes) -> tuple[bytes, dict, dict]:
         source = directory.parent / "input.bin"
         source.write_bytes(content)

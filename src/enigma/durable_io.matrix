@@ -165,23 +165,37 @@ public checked_payload begin record
     field payload as text
 end record
 
+public private_bytes begin record
+    field ok as boolean
+    field content as array of override byte
+end record
+
 !!! Final component checks and no-follow reads assume trusted directory ancestry.
+public read_private_bytes receives path as text, maximum_bytes as number returns private_bytes begin paragraph
+    value empty as array of override byte is []
+    value failed is build private_bytes with ok being no, content being empty
+    value private is is_private_regular_file with path being path
+    when private.is_error with nothing or not (private.unwrap with nothing) then give failed end when
+    value raw is read_regular_bytes with path being path, maximum_bytes being maximum_bytes
+    when raw.is_error with nothing then give failed end when
+    give build private_bytes with ok being yes, content being (raw.unwrap with nothing)
+end paragraph
+
 !!! The profile-specific decoder still needs to validate the complete payload.
 public load_payload receives path as text returns checked_payload begin paragraph
     give load_versioned_payload with path being path, format_name being (envelope_format with nothing)
 end paragraph
 
 public load_versioned_payload receives path as text, format_name as text returns checked_payload begin paragraph
+    value raw is read_private_bytes with path being path, maximum_bytes being (envelope_limit with nothing)
+    when not raw.ok then give build checked_payload with ok being no, payload being "" end when
+    give check_envelope_bytes with octets being raw.content, format_name being format_name
+end paragraph
+
+!!! Validate a complete bounded envelope independently of how its bytes arrived.
+public check_envelope_bytes receives octets as array of override byte, format_name as text returns checked_payload begin paragraph
     value failed is build checked_payload with ok being no, payload being ""
-    value private is is_private_regular_file with path being path
-    when private.is_error with nothing or not (private.unwrap with nothing) then
-        give failed
-    end when
-    value raw is read_regular_bytes with path being path, maximum_bytes being (envelope_limit with nothing)
-    when raw.is_error with nothing then
-        give failed
-    end when
-    value octets is raw.unwrap with nothing
+    when (the length of octets) is greater than (envelope_limit with nothing) then give failed end when
     !!! Canonical JSON cannot contain raw NUL. The native text path cannot
     !!! represent that byte, so refuse it before conversion.
     repeat for each octet in octets

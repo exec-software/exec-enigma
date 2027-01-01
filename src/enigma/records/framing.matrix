@@ -1,0 +1,14 @@
+book enigma.records.framing
+
+public index_page_size returns number begin paragraph
+    give 32
+end paragraph
+
+!!! Sum of array/commas added around the index rows, excluding row sizes.
+public index_framing receives count as number returns number begin paragraph
+    when count equals 0 then
+        give 2
+    end when
+    value pages is (count plus (index_page_size with nothing) minus 1) over (index_page_size with nothing)
+    give 1 plus count plus (2 times pages)
+end paragraph
