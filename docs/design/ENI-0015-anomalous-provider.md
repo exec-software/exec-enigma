@@ -132,8 +132,9 @@ while the property version stays fixed.
 After a response is lost following possible dispatch, retry delivery
 only for a retained reply with the same live route and sequence.
 Otherwise reconcile the value and version through a fresh authorized
-read before deciding whether to issue a new write. The first native end-to-end test should commit one editor
-change, lose its response, retire the route, and recover from the same
+read before deciding whether to issue a new write. The first native
+end-to-end test should commit one editor change, lose its response,
+retire the route, and recover from the same
 media. Refuse the old authority before reading the exact saved value
 and version under fresh approval. Also check assistant write refusal,
 insufficient copy capacity, present-empty and full binary object values,
@@ -149,10 +150,11 @@ request can reach the service after requester retirement.
 The [native object proof][native-store] exercises one 4 KiB opaque value
 on a private QEMU disk. It checks writer retirement and expected
 generation before I/O, quarantines an uncertain commit, and refuses to
-mount if the newest value is damaged. The Studio provider still needs
-an admitted edition and resource budget, a supervised storage and
-request binding that applies live admission policy, and fresh guest
-entropy.
+mount if the newest value is damaged. The [native activation proof][native-activation]
+adds one task-bound entropy draw and requires verified publication of a
+fresh incarnation before reporting activation. The Studio provider still
+needs an admitted edition and resource budget, plus supervised request,
+storage, and entropy bindings that apply live admission policy.
 
 [properties]: https://github.com/exec-software/exec-anomalous-dimension/blob/71d84c09ea0a96060fca8387a987ad2db603f508/code/anomalous.properties/readme.md
 [interpreter]: https://github.com/exec-software/exec-anomalous/blob/77bd87abb7d7814f24cf4e241c6fe4e9ce871a2c/docs/adr/0092-run-nil-on-anomalous-with-a-native-interpreter.md
@@ -163,3 +165,4 @@ entropy.
 [native-mixed]: https://github.com/exec-software/exec-anomalous/pull/66
 [native-rpc]: https://github.com/exec-software/exec-anomalous/pull/70
 [native-store]: https://github.com/exec-software/exec-anomalous/pull/71
+[native-activation]: https://github.com/exec-software/exec-anomalous/pull/87

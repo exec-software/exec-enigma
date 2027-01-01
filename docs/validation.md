@@ -1,5 +1,25 @@
 # Development validation
 
+## Native provider incarnation — 2026-12-31
+
+Anomalous `dbcac20` passed `./djinn run -- native-provider-activation-smoke`
+across five cold QEMU boots at 96 MiB. The kernel refused an entropy grant
+from a retired task incarnation. It activated the synthetic provider after
+publishing a new 16-byte incarnation and verifying the complete value.
+Masking guest RDRAND left the disk unchanged. Losing the observation of a
+completed flush left the owner quarantined and the provider inactive.
+A fresh boot recovered that publication and activated after publishing
+another incarnation. The host checked every disk byte after each boot.
+[Native activation proof](https://github.com/exec-software/exec-anomalous/pull/87)
+
+The record engine and the standalone framing probe now import
+`enigma.records.framing`. Both pinned SDKs emitted the same 2,779-byte
+Matrix and Ny host edition with the shared module. The size check accepted
+4,096 bytes in 58 instructions and returned a size refusal for 4,097.
+Pinned VM and Linux-native record and Studio suites passed after the
+extraction. The native activation proof uses an opaque fixture. The
+Studio provider still needs an admitted edition and application routing.
+
 ## Native fenced opaque storage — 2026-12-29
 
 Anomalous `c78d62b` passed `./djinn run -- native-enigma-store-smoke`
