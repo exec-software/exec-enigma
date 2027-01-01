@@ -6,6 +6,7 @@ read everything from nil.std.core.result
 read byte_at, from_byte from nil.std.text
 read sort_i32, sort_text from nil.std.core
 read valid_key, compare_keys from enigma.records.bytes
+read index_page_size, index_framing from enigma.records.framing
 
 public record_key_limit returns number begin paragraph
     give 2048
@@ -29,10 +30,6 @@ end paragraph
 
 public record_sequence_limit returns number begin paragraph
     give 2147483646
-end paragraph
-
-index_page_size returns number begin paragraph
-    give 32
 end paragraph
 
 public record_index_entry begin record
@@ -189,15 +186,6 @@ valid_hex receives value_text as text, width as number returns boolean begin par
         end when
     end repeat
     give yes
-end paragraph
-
-!!! Sum of array/commas added around the index rows, excluding row sizes.
-index_framing receives count as number returns number begin paragraph
-    when count equals 0 then
-        give 2
-    end when
-    value pages is (count plus (index_page_size with nothing) minus 1) over (index_page_size with nothing)
-    give 1 plus count plus (2 times pages)
 end paragraph
 
 !!! Exact compact JSON size of [key,version,byte_length].

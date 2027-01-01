@@ -32,6 +32,12 @@ stage poisons the owner with a known absence of the logical write. A failed
 manifest publication poisons the owner with an uncertain outcome. Reopen
 validates the canonical generation before granting new authority.
 
+Keep the record index page width and framing arithmetic in
+`enigma.records.framing`. The record index imports both functions for
+the existing paged JSON representation. A bounded provider can import
+the same arithmetic in a standalone NIL edition without loading the
+record index or standard library.
+
 ## Tradeoffs
 
 The current record session selects the file implementation directly.
@@ -59,7 +65,9 @@ authority state together within its declared limits.
 
 - Run `./scripts/test-records.sh` on the NIL VM and as a Linux native
   executable. Check exact bytes, body-first publication, failure receipts,
-  and recovery with fresh authority.
+  and recovery with fresh authority. The suite also compiles the shared
+  framing module without the standard library and verifies the 33-row
+  result of 38 framing bytes.
 - Run `./scripts/test-anomalous.sh` with the pinned SDK and Dimension
   checkout. Check Studio admission and exact restart and restore.
 - Run Djinn check, build, and package to verify the common source layout.
